@@ -1,0 +1,171 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { z } from "zod";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Modal } from "@/components/ui/modal";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Select } from "@/components/ui/form";
+import { Icon } from "@/components/ui/icon";
+import { useGrades, useCreateGrade } from "@/lib/api/grades";
+import { useCampuses } from "@/lib/api/campuses";
+import { useCreateClassSection } from "@/lib/api/classSections";
+import { ApiError } from "@/lib/api-client";
+import { useSession } from "@/lib/session";
+import type { ClassSection, GradeSubjectFeeConfig } from "@/lib/types";
+
+const schema = z.object({
+  gradeName: z.string().min(1, "Grade is required"),
+  campusId: z.string().min(1, "Campus is required"),
+  section: z.string().min(1, "Section is required").max(2, "Use a short section label, e.g. A"),
+  room: z.string().optional(),
+});
+
+type FormValues = z.infer<typeof schema>;
+
+/** Derives a unique-ish Grade.shortCode from a freely typed grade name —
+ * "Grade 9" → "G9" (matches the seeded convention), anything else → its
+ * word initials plus a short random suffix so two different custom names
+ * (e.g. "Nursery" vs "Nursery B") don't collide on the DB's unique
+ * constraint. Exact duplicate names are caught earlier by reusing the
+ * existing grade instead of creating a new one. */
+function deriveGradeShortCode(name: string): string {
+  const digits = name.match(/\d+/)?.[0];
+  if (digits) return `G${digits}`;
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 3);
+  const suffix = Math.random().toString(36).slice(2, 4).toUpperCase();
+  return `${initials || "GR"}${suffix}`;
+}
+
+/** New custom grades sort after every existing one by default (or by their
+ * own number, if the name has one, e.g. "Grade 9" → 9) — keeps numbered
+ * grades in order without guessing where a name like "Nursery" belongs;
+ * reorder later from Settings if needed. */
+function deriveGradeDisplayOrder(name: string, grades: GradeSubjectFeeConfig[]): number {
+  const digits = name.match(/\d+/)?.[0];
+  if (digits) return Number(digits);
+  return grades.reduce((max, g) => Math.max(max, g.displayOrder), 0) + 1;
+}
+
+export function AddClassModal({
+  open,
+  onClose,
+  onCreated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: (section: ClassSection) => void;
+}) {
+  const { data: grades = [] } = useGrades();
+  const { data: campuses = [] } = useCampuses();
+  const createClassSection = useCreateClassSection();
+  const createGrade = useCreateGrade();
+  const { user } = useSession();
+  const [submitError, setSubmitError] = useState("");
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setValue,
+    formState: { errors },
+  } = useForm<FormValues>({ resolver: zodResolver(schema) });
+
+  // Pre-select the admin's currently active campus (see the Topbar campus
+  // switcher) as a convenience default — still freely changeable.
+  useEffect(() => {
+    if (open && user?.campusId) setValue("campusId", user.campusId);
+  }, [open, user, setValue]);
+
+  const onSubmit = handleSubmit(async (values) => {
+    setSubmitError("");
+    try {
+      const typedName = values.gradeName.trim();
+      const existingGrade = grades.find((g) => g.grade.trim().toLowerCase() === typedName.toLowerCase());
+      const gradeId = existingGrade
+        ? existingGrade.id
+        : (
+            await createGrade.mutateAsync({
+              name: typedName,
+              shortCode: deriveGradeShortCode(typedName),
+              displayOrder: deriveGradeDisplayOrder(typedName, grades),
+            })
+          ).id;
+
+      const section = await createClassSection.mutateAsync({
+        gradeId,
+        campusId: values.campusId,
+        section: values.section.trim().toUpperCase(),
+        room: values.room || undefined,
+      });
+      onCreated(section);
+      reset();
+      onClose();
+    } catch (err) {
+      setSubmitError(err instanceof ApiError ? err.message : "Unable to create the class. Please try again.");
+    }
+  });
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Add New Class"
+      description="Create a new class section under an existing or brand new grade. Subjects, periods, and this class's homeroom teacher — automatically whoever teaches its first period — are set from Settings, Academic Schedules."
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={onSubmit} disabled={createClassSection.isPending}>
+            <Icon name="plus" size={15} />
+            {createClassSection.isPending ? "Creating..." : "Create Class"}
+          </Button>
+        </>
+      }
+    >
+      <form onSubmit={onSubmit} noValidate className="grid gap-5 sm:grid-cols-2">
+        <Field label="Grade" required hint="Type an existing grade or a brand new one — new grades are created automatically.">
+          <Input placeholder="e.g., Grade 9 or Nursery" list="grade-suggestions" autoComplete="off" {...register("gradeName")} />
+          <datalist id="grade-suggestions">
+            {grades.map((g) => (
+              <option key={g.id} value={g.grade} />
+            ))}
+          </datalist>
+          {errors.gradeName && <p className="mt-1.5 text-sm text-critical">{errors.gradeName.message}</p>}
+        </Field>
+        <Field label="Section" required>
+          <Input placeholder="e.g., A" {...register("section")} />
+          {errors.section && <p className="mt-1.5 text-sm text-critical">{errors.section.message}</p>}
+        </Field>
+        <Field label="Campus" required>
+          <Select defaultValue="" {...register("campusId")}>
+            <option value="" disabled>
+              Select campus...
+            </option>
+            {campuses.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+          {errors.campusId && <p className="mt-1.5 text-sm text-critical">{errors.campusId.message}</p>}
+        </Field>
+        <Field label="Room" hint="Optional, can be assigned later." className="sm:col-span-2">
+          <Input placeholder="e.g., 101" {...register("room")} />
+        </Field>
+
+        {submitError && (
+          <p className="sm:col-span-2 rounded-lg bg-critical/5 px-3 py-2 text-sm font-medium text-critical">{submitError}</p>
+        )}
+      </form>
+    </Modal>
+  );
+}

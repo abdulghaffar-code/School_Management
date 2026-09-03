@@ -1,0 +1,228 @@
+"use client";
+
+import { useState } from "react";
+import { PageHeader } from "@/components/layout/app-shell";
+import { SettingsTabs } from "@/components/features/settings-tabs";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Icon, type IconName } from "@/components/ui/icon";
+import { Table, THead, Th, Tr, Td } from "@/components/ui/table";
+import { SubjectModal } from "@/components/features/subject-modal";
+import { FeeHeadModal } from "@/components/features/fee-head-modal";
+import { useToast, Toast } from "@/components/ui/toast";
+import { useGrades, useUpdateGrade } from "@/lib/api/grades";
+import { ApiError } from "@/lib/api-client";
+import { SUBJECT_ICON_TINTS } from "@/lib/subject-icons";
+import type { FeeHead, GradeSubject } from "@/lib/types";
+
+export default function SubjectFeeSetupPage() {
+  const { data: configs = [], isLoading } = useGrades();
+  const updateGrade = useUpdateGrade();
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [subjectModal, setSubjectModal] = useState<{ gradeId: string; subject: GradeSubject | null } | null>(null);
+  const [feeModal, setFeeModal] = useState<{ gradeId: string; feeHead: FeeHead | null } | null>(null);
+  const { toast, showToast, dismiss } = useToast();
+
+  const reportError = (err: unknown, fallback: string) =>
+    showToast("Something went wrong", err instanceof ApiError ? err.message : fallback, "critical");
+
+  const saveSubject = async (gradeId: string, subject: GradeSubject) => {
+    const config = configs.find((c) => c.id === gradeId);
+    if (!config) return;
+    const exists = config.subjects.some((s) => s.id === subject.id);
+    const subjects = exists
+      ? config.subjects.map((s) => (s.id === subject.id ? subject : s))
+      : [...config.subjects, subject];
+    try {
+      // The backend replaces a grade's whole subjects list on every PATCH
+      // (no per-item CRUD), so the full merged array is sent each time —
+      // { id, icon } round-trip harmlessly; the server re-resolves the
+      // subject by name and ignores the client-side id.
+      await updateGrade.mutateAsync({ id: gradeId, input: { subjects } });
+      showToast(exists ? "Subject updated" : "Subject added", `${subject.name} has been saved.`);
+    } catch (err) {
+      reportError(err, "Unable to save the subject. Please try again.");
+    }
+  };
+
+  const removeSubject = async (gradeId: string, subject: GradeSubject) => {
+    const config = configs.find((c) => c.id === gradeId);
+    if (!config) return;
+    const subjects = config.subjects.filter((s) => s.id !== subject.id);
+    try {
+      await updateGrade.mutateAsync({ id: gradeId, input: { subjects } });
+      showToast("Subject removed", `${subject.name} has been removed from this grade.`);
+    } catch (err) {
+      reportError(err, "Unable to remove the subject. Please try again.");
+    }
+  };
+
+  const saveFeeHead = async (gradeId: string, feeHead: FeeHead) => {
+    const config = configs.find((c) => c.id === gradeId);
+    if (!config) return;
+    const exists = config.feeStructure.some((f) => f.id === feeHead.id);
+    const feeHeads = exists
+      ? config.feeStructure.map((f) => (f.id === feeHead.id ? feeHead : f))
+      : [...config.feeStructure, feeHead];
+    try {
+      await updateGrade.mutateAsync({ id: gradeId, input: { feeHeads } });
+      showToast(exists ? "Fee head updated" : "Fee head added", `${feeHead.label} has been saved.`);
+    } catch (err) {
+      reportError(err, "Unable to save the fee head. Please try again.");
+    }
+  };
+
+  const removeFeeHead = async (gradeId: string, feeHead: FeeHead) => {
+    const config = configs.find((c) => c.id === gradeId);
+    if (!config) return;
+    const feeHeads = config.feeStructure.filter((f) => f.id !== feeHead.id);
+    try {
+      await updateGrade.mutateAsync({ id: gradeId, input: { feeHeads } });
+      showToast("Fee head removed", `${feeHead.label} has been removed from this grade.`);
+    } catch (err) {
+      reportError(err, "Unable to remove the fee head. Please try again.");
+    }
+  };
+
+  return (
+    <div>
+      <SettingsTabs />
+      <PageHeader
+        title="Class Wise Subject and Fee Management"
+        description="Configure subjects and fee structures for each grade level."
+      />
+
+      {isLoading ? (
+        <p className="px-6 py-14 text-center text-sm text-muted">Loading grades...</p>
+      ) : (
+        <div className="space-y-4">
+          {configs.map((config) => {
+            const expanded = expandedId === config.id;
+            const totalFee = config.feeStructure.reduce((sum, fee) => sum + fee.amount, 0);
+            const gradeNumber = config.grade.replace(/[^0-9]/g, "");
+
+            return (
+              <Card key={config.id} className="overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setExpandedId(expanded ? null : config.id)}
+                  className="flex w-full items-center justify-between px-6 py-5 text-left"
+                >
+                  <span className="flex items-center gap-4">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-50 text-base font-bold text-brand-700">
+                      {gradeNumber}
+                    </span>
+                    <span>
+                      <span className="block text-lg font-bold text-navy-900">{config.grade}</span>
+                      <span className="block text-sm text-muted">
+                        {config.subjects.length} Subjects &middot; Total Fee PKR {totalFee.toLocaleString()}
+                      </span>
+                    </span>
+                  </span>
+                  <Icon name={expanded ? "chevron-up" : "chevron-down"} size={18} className="shrink-0 text-slate-400" />
+                </button>
+
+                {expanded && (
+                  <div className="border-t border-border px-6 pb-6 pt-5">
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm font-bold text-navy-900">Subjects</p>
+                      <Button size="sm" onClick={() => setSubjectModal({ gradeId: config.id, subject: null })}>
+                        <Icon name="plus" size={14} />
+                        Add Subject
+                      </Button>
+                    </div>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      {config.subjects.map((subject) => (
+                        <div
+                          key={subject.id}
+                          className="flex items-center justify-between rounded-lg border border-border px-4 py-3"
+                        >
+                          <span className="flex items-center gap-3">
+                            <span
+                              className={`flex h-9 w-9 items-center justify-center rounded-lg ${
+                                SUBJECT_ICON_TINTS[subject.icon] ?? "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              <Icon name={subject.icon as IconName} size={16} />
+                            </span>
+                            <span className="font-semibold text-navy-900">{subject.name}</span>
+                          </span>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setSubjectModal({ gradeId: config.id, subject })}
+                          >
+                            <Icon name="pencil" size={13} />
+                            Edit
+                          </Button>
+                        </div>
+                      ))}
+                      {config.subjects.length === 0 && (
+                        <p className="text-sm text-muted sm:col-span-2">No subjects added for this grade yet.</p>
+                      )}
+                    </div>
+
+                    <div className="mt-6 flex items-center justify-between border-t border-border pt-5">
+                      <p className="text-sm font-bold text-navy-900">Fee Structure</p>
+                      <Button size="sm" onClick={() => setFeeModal({ gradeId: config.id, feeHead: null })}>
+                        <Icon name="plus" size={14} />
+                        Add Fee
+                      </Button>
+                    </div>
+                    {config.feeStructure.length === 0 ? (
+                      <p className="mt-3 text-sm text-muted">No fee heads added for this grade yet.</p>
+                    ) : (
+                      <Table className="mt-3">
+                        <THead>
+                          <tr>
+                            <Th>Fee Head</Th>
+                            <Th>Amount</Th>
+                            <Th className="text-right">Actions</Th>
+                          </tr>
+                        </THead>
+                        <tbody>
+                          {config.feeStructure.map((fee) => (
+                            <Tr key={fee.id}>
+                              <Td className="font-medium">{fee.label}</Td>
+                              <Td>PKR {fee.amount.toLocaleString()}</Td>
+                              <Td className="text-right">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setFeeModal({ gradeId: config.id, feeHead: fee })}
+                                >
+                                  <Icon name="pencil" size={13} />
+                                  Edit
+                                </Button>
+                              </Td>
+                            </Tr>
+                          ))}
+                        </tbody>
+                      </Table>
+                    )}
+                  </div>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      <SubjectModal
+        open={!!subjectModal}
+        subject={subjectModal?.subject ?? null}
+        onClose={() => setSubjectModal(null)}
+        onSave={(subject) => subjectModal && saveSubject(subjectModal.gradeId, subject)}
+        onRemove={(subject) => subjectModal && removeSubject(subjectModal.gradeId, subject)}
+      />
+      <FeeHeadModal
+        open={!!feeModal}
+        feeHead={feeModal?.feeHead ?? null}
+        onClose={() => setFeeModal(null)}
+        onSave={(feeHead) => feeModal && saveFeeHead(feeModal.gradeId, feeHead)}
+        onRemove={(feeHead) => feeModal && removeFeeHead(feeModal.gradeId, feeHead)}
+      />
+      <Toast toast={toast} onDismiss={dismiss} />
+    </div>
+  );
+}

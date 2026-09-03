@@ -1,0 +1,15 @@
+# dependencies
+/node_modules
+
+# env files - never commit secrets
+.env
+.env.*
+!.env.example
+
+# local file uploads (pre-Cloudinary leftovers / any local dev writes)
+/uploads/*
+!/uploads/.gitkeep
+
+# logs
+*.log
+npm-debug.log*

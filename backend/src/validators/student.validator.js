@@ -1,0 +1,86 @@
+const { z } = require("zod");
+const { paginationQuerySchema } = require("../utils/pagination");
+
+const createStudentSchema = z.object({
+  name: z.string().trim().min(1, "Full name is required."),
+  gender: z.enum(["MALE", "FEMALE"]),
+  dob: z.coerce.date().optional(),
+  studentContact: z.string().trim().optional(),
+  studentEmail: z.string().trim().toLowerCase().email().optional().or(z.literal("")),
+  guardianName: z.string().trim().optional(),
+  guardianPhone: z.string().trim().optional(),
+  guardianEmail: z.string().trim().toLowerCase().email().optional().or(z.literal("")),
+  campusId: z.string().trim().min(1, "Campus is required."),
+  classSectionId: z.string().trim().min(1, "Class is required."),
+  rollNo: z.string().trim().optional(),
+  roleId: z.string().trim().min(1, "Role is required."),
+});
+
+const updateStudentSchema = z.object({
+  name: z.string().trim().min(1).optional(),
+  dob: z.coerce.date().optional(),
+  gender: z.enum(["MALE", "FEMALE"]).optional(),
+  guardianName: z.string().trim().optional(),
+  guardianPhone: z.string().trim().optional(),
+  guardianEmail: z.string().trim().toLowerCase().email().optional().or(z.literal("")),
+});
+
+const migrateStudentsSchema = z.object({
+  studentIds: z.array(z.string().trim().min(1)).min(1, "Select at least one student to migrate."),
+  targetClassSectionId: z.string().trim().min(1, "Target class is required."),
+});
+
+const transferStudentCampusSchema = z.object({
+  targetCampusId: z.string().trim().min(1, "Target campus is required."),
+  targetClassSectionId: z.string().trim().min(1, "Target class is required."),
+});
+
+const migrateStudentsBatchSchema = z.object({
+  groups: z
+    .array(
+      z.discriminatedUnion("type", [
+        z.object({
+          type: z.literal("PROMOTE"),
+          studentIds: z.array(z.string().trim().min(1)).min(1),
+          targetClassSectionId: z.string().trim().min(1),
+        }),
+        z.object({
+          type: z.literal("GRADUATE"),
+          studentIds: z.array(z.string().trim().min(1)).min(1),
+        }),
+      ]),
+    )
+    .min(1, "Nothing to migrate."),
+});
+
+const archiveStudentSchema = z.object({
+  status: z.enum(["TRANSFERRED", "GRADUATED", "ARCHIVED"]),
+  reason: z.string().trim().optional(),
+});
+
+const feeOverrideSchema = z.object({
+  feeHeads: z.array(
+    z.object({
+      label: z.string().trim().min(1, "Fee head label is required."),
+      amount: z.coerce.number().min(0, "Amount cannot be negative."),
+    }),
+  ),
+});
+
+const listStudentsQuerySchema = paginationQuerySchema.extend({
+  campusId: z.string().trim().min(1).optional(),
+  classSectionId: z.string().trim().min(1).optional(),
+  feeStatus: z.enum(["PAID", "PENDING", "OVERDUE"]).optional(),
+  status: z.enum(["ACTIVE", "TRANSFERRED", "GRADUATED", "ARCHIVED"]).optional(),
+});
+
+module.exports = {
+  createStudentSchema,
+  updateStudentSchema,
+  migrateStudentsSchema,
+  migrateStudentsBatchSchema,
+  transferStudentCampusSchema,
+  archiveStudentSchema,
+  feeOverrideSchema,
+  listStudentsQuerySchema,
+};

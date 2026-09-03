@@ -1,0 +1,35 @@
+const classSectionService = require("../services/classSection.service");
+const { asyncHandler } = require("../utils/asyncHandler");
+const { sendList, sendSuccess } = require("../utils/apiResponse");
+
+const list = asyncHandler(async (req, res) => {
+  const { data, meta } = await classSectionService.listClassSections(req.query, req.campusScope);
+  sendList(res, data, meta);
+});
+
+const getOne = asyncHandler(async (req, res) => {
+  const section = await classSectionService.getClassSectionById(req.params.id);
+  sendSuccess(res, 200, section);
+});
+
+const create = asyncHandler(async (req, res) => {
+  const section = await classSectionService.createClassSection(req.body, req.user.id, req);
+  sendSuccess(res, 201, section);
+});
+
+const update = asyncHandler(async (req, res) => {
+  const section = await classSectionService.updateClassSection(req.params.id, req.body, req.user.id, req);
+  sendSuccess(res, 200, section);
+});
+
+const remove = asyncHandler(async (req, res) => {
+  await classSectionService.permanentlyDeleteClassSection(req.params.id, req.user, req);
+  sendSuccess(res, 200, { deleted: true });
+});
+
+const archive = asyncHandler(async (req, res) => {
+  const section = await classSectionService.archiveClassSection(req.params.id, req.user.id, req);
+  sendSuccess(res, 200, section);
+});
+
+module.exports = { list, getOne, create, update, remove, archive };

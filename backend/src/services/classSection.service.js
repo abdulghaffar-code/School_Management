@@ -1,0 +1,186 @@
+const { prisma } = require("../config/prisma");
+const { AppError } = require("../utils/appError");
+const { toPrismaPage, buildMeta } = require("../utils/pagination");
+const { resolveCampusFilter } = require("../utils/campusFilter");
+const { writeAuditLog } = require("./audit.service");
+
+const classSectionInclude = {
+  grade: true,
+  teacher: { select: { id: true, name: true } },
+  _count: { select: { students: { where: { status: "ACTIVE" } } } },
+};
+
+function serializeClassSection(section) {
+  return {
+    id: section.id,
+    grade: section.grade.name,
+    gradeId: section.gradeId,
+    section: section.section,
+    subjectFocus: section.subjectFocus,
+    campusId: section.campusId,
+    teacherId: section.teacherId,
+    teacherName: section.teacher?.name ?? "Unassigned",
+    room: section.room,
+    capacity: section.capacity,
+    code: section.code,
+    status: section.status,
+    studentsEnrolled: section._count?.students ?? 0,
+  };
+}
+
+async function listClassSections(query, campusScope) {
+  const effectiveCampusId = resolveCampusFilter(campusScope, query.campusId);
+  const where = {
+    ...(effectiveCampusId ? { campusId: effectiveCampusId } : {}),
+    ...(query.gradeId ? { gradeId: query.gradeId } : {}),
+    // Defaults to ACTIVE-only — an archived class shouldn't silently
+    // linger in every dropdown/roster that lists class sections. Pass
+    // `status` explicitly to see a specific state.
+    status: query.status ?? "ACTIVE",
+  };
+  const [rows, total] = await Promise.all([
+    prisma.classSection.findMany({
+      where,
+      include: classSectionInclude,
+      orderBy: query.sortBy ? { [query.sortBy]: query.sortDir } : [{ grade: { displayOrder: "asc" } }, { section: "asc" }],
+      ...toPrismaPage(query),
+    }),
+    prisma.classSection.count({ where }),
+  ]);
+  return { data: rows.map(serializeClassSection), meta: buildMeta(query, total) };
+}
+
+async function getClassSectionById(id) {
+  const section = await prisma.classSection.findUnique({ where: { id }, include: classSectionInclude });
+  if (!section) throw AppError.notFound("Class section not found.");
+  return serializeClassSection(section);
+}
+
+/**
+ * teacherId is deliberately absent from both the create and update inputs
+ * below — the homeroom teacher is derived, not manually chosen (see
+ * timetable.service.js's syncHomeroomTeacher, which is the one and only
+ * writer of ClassSection.teacherId, driven by whoever teaches period 1).
+ * A new class section is created with no homeroom teacher until its
+ * timetable is set up.
+ */
+async function createClassSection(input, actorUserId, req) {
+  const grade = await prisma.grade.findUnique({ where: { id: input.gradeId } });
+  if (!grade) throw AppError.badRequest("Selected grade does not exist.");
+
+  const campus = await prisma.campus.findUnique({ where: { id: input.campusId } });
+  if (!campus) throw AppError.badRequest("Selected campus does not exist.");
+
+  const section = await prisma.classSection.create({
+    data: {
+      gradeId: input.gradeId,
+      campusId: input.campusId,
+      section: input.section,
+      subjectFocus: input.subjectFocus,
+      room: input.room,
+      capacity: input.capacity,
+      code: grade.shortCode,
+    },
+    include: classSectionInclude,
+  });
+
+  await writeAuditLog({ actorUserId, action: "CREATE_CLASS_SECTION", entityType: "ClassSection", entityId: section.id, afterData: input, req });
+  return serializeClassSection(section);
+}
+
+async function updateClassSection(id, input, actorUserId, req) {
+  const existing = await prisma.classSection.findUnique({ where: { id } });
+  if (!existing) throw AppError.notFound("Class section not found.");
+
+  const section = await prisma.classSection.update({
+    where: { id },
+    data: {
+      section: input.section,
+      subjectFocus: input.subjectFocus,
+      room: input.room,
+      capacity: input.capacity,
+    },
+    include: classSectionInclude,
+  });
+
+  await writeAuditLog({ actorUserId, action: "UPDATE_CLASS_SECTION", entityType: "ClassSection", entityId: id, beforeData: existing, afterData: input, req });
+  return serializeClassSection(section);
+}
+
+/**
+ * Genuinely, irreversibly deletes a class section — Super-Admin-only
+ * (mirrors student/campus permanent-delete precedent), and only when it's
+ * completely empty. Guards on ALL students (any status — a graduated or
+ * archived student still holds a required, non-cascading classSectionId
+ * FK), plus TimetableSlot and StudentAttendance rows, since none of these
+ * cascade on delete — without this broader check, a raw Prisma FK
+ * violation would surface as an unhandled 500 instead of a clean message.
+ */
+async function permanentlyDeleteClassSection(id, actorUser, req) {
+  if (actorUser.role.shortCode !== "super_admin") {
+    throw AppError.forbidden("Only a Super Admin can permanently delete a class section.");
+  }
+
+  const existing = await prisma.classSection.findUnique({ where: { id } });
+  if (!existing) throw AppError.notFound("Class section not found.");
+
+  const [studentCount, timetableSlotCount, attendanceCount] = await Promise.all([
+    prisma.student.count({ where: { classSectionId: id } }),
+    prisma.timetableSlot.count({ where: { classSectionId: id } }),
+    prisma.studentAttendance.count({ where: { classSectionId: id } }),
+  ]);
+  const blockers = [];
+  if (studentCount > 0) blockers.push(`${studentCount} student(s) (including any graduated/archived)`);
+  if (timetableSlotCount > 0) blockers.push(`${timetableSlotCount} timetable slot(s)`);
+  if (attendanceCount > 0) blockers.push(`${attendanceCount} attendance record(s)`);
+  if (blockers.length > 0) {
+    throw AppError.conflict(`This class section still has ${blockers.join(", ")}. Remove or transfer these before permanently deleting it.`);
+  }
+
+  await prisma.classSection.delete({ where: { id } });
+  await writeAuditLog({
+    actorUserId: actorUser.id,
+    action: "PERMANENTLY_DELETE_CLASS_SECTION",
+    entityType: "ClassSection",
+    entityId: id,
+    beforeData: { grade: existing.gradeId, section: existing.section, campusId: existing.campusId },
+    req,
+  });
+}
+
+/** Archive (temporary, reversible "delete") — hides the class from ordinary
+ * lists/dropdowns without erasing anything. Unlike the permanent delete
+ * above, allowed even with students still enrolled: archiving isn't
+ * destructive, so there's nothing to protect against. */
+async function archiveClassSection(id, actorUserId, req) {
+  const existing = await prisma.classSection.findUnique({ where: { id } });
+  if (!existing) throw AppError.notFound("Class section not found.");
+
+  const section = await prisma.classSection.update({
+    where: { id },
+    data: { status: existing.status === "ACTIVE" ? "ARCHIVED" : "ACTIVE" },
+    include: classSectionInclude,
+  });
+
+  await writeAuditLog({
+    actorUserId,
+    action: section.status === "ARCHIVED" ? "ARCHIVE_CLASS_SECTION" : "RESTORE_CLASS_SECTION",
+    entityType: "ClassSection",
+    entityId: id,
+    beforeData: { status: existing.status },
+    afterData: { status: section.status },
+    req,
+  });
+
+  return serializeClassSection(section);
+}
+
+module.exports = {
+  listClassSections,
+  getClassSectionById,
+  createClassSection,
+  updateClassSection,
+  permanentlyDeleteClassSection,
+  archiveClassSection,
+  serializeClassSection,
+};

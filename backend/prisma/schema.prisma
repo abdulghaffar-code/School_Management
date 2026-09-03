@@ -1,0 +1,964 @@
+// EWE School Management System — Prisma schema
+// Single school, multiple campuses (no School/Tenant table — isolation is
+// enforced at the Campus level, see src/middleware/scopeCampus.js).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// =========================================================================
+// ENUMS
+// =========================================================================
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum StudentStatus {
+  ACTIVE
+  TRANSFERRED
+  GRADUATED
+  ARCHIVED
+}
+
+enum TeacherStatus {
+  ACTIVE
+  ON_LEAVE
+  ARCHIVED
+}
+
+enum CampusStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum ClassSectionStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum StudentFeeStatus {
+  PAID
+  PENDING
+  OVERDUE
+}
+
+enum InvoiceStatus {
+  PAID
+  PENDING
+  OVERDUE
+}
+
+enum SalaryStatus {
+  PAID
+  PARTIALLY_PAID
+  PENDING
+}
+
+enum TransactionStatus {
+  SUCCESS
+  PENDING
+  FAILED
+  REVERSED
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CARD
+  ONLINE
+  CHEQUE
+  OTHER
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  LEAVE
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+/// A separate enum (rather than reusing DayOfWeek) so PeriodSlotDef's scope
+/// column can carry a real, non-null "applies to every day" sentinel
+/// (ALL_DAYS) — keeping it NOT NULL lets @@unique([versionId, dayOfWeek,
+/// label]) actually enforce no-duplicate-label-per-day at the DB level,
+/// which a nullable column couldn't (Postgres treats NULLs as distinct, so
+/// two NULLs would never collide).
+enum PeriodSlotDefDay {
+  ALL_DAYS
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+enum BroadcastChannel {
+  SMS
+  WHATSAPP
+  IN_APP
+}
+
+enum DeliveryStatus {
+  DELIVERED
+  PENDING
+  FAILED
+}
+
+enum ActivityStatus {
+  SUCCESS
+  PROCESSED
+  FAILED
+}
+
+enum FilePurpose {
+  RECEIPT
+  STUDENT_DOCUMENT
+  TEACHER_DOCUMENT
+  PROFILE_PHOTO
+  OTHER
+}
+
+enum EnrollmentEntityType {
+  STUDENT
+  TEACHER
+}
+
+// =========================================================================
+// IDENTITY / AUTH / RBAC
+// =========================================================================
+
+/// Extensible catalog of permission modules so new modules can be added by
+/// an admin/seed without a schema migration, while RolePermission still
+/// gets referential integrity.
+model PermissionModule {
+  key             String   @id
+  label           String
+  description     String
+  lockedByDefault Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  /// Nullable self-reference — a sub-feature (e.g. "students.classSections")
+  /// points back at its parent top-level module ("students"). A sub-feature
+  /// is otherwise an ordinary PermissionModule row: it goes through the same
+  /// RolePermission table, upsert path, `locked` column, and permission
+  /// cache as any top-level module, just nested for display and grouped for
+  /// the "does this role have X at all" question one level down.
+  parentModuleKey String?
+  parentModule    PermissionModule?  @relation("ModuleHierarchy", fields: [parentModuleKey], references: [key])
+  subFeatures     PermissionModule[] @relation("ModuleHierarchy")
+
+  rolePermissions RolePermission[]
+}
+
+model Role {
+  id                 String      @id @default(cuid())
+  name               String      @unique
+  shortCode          String      @unique
+  description        String
+  builtIn            Boolean     @default(false)
+  isCrossCampus      Boolean     @default(false)
+  departmentId       String?
+  department         Department? @relation(fields: [departmentId], references: [id])
+  reportsToRoleId    String?
+  reportsTo          Role?       @relation("RoleHierarchy", fields: [reportsToRoleId], references: [id])
+  subordinateRoles   Role[]      @relation("RoleHierarchy")
+  permissionsVersion Int         @default(1)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  permissions RolePermission[]
+  users       User[]
+}
+
+model RolePermission {
+  id        String           @id @default(cuid())
+  roleId    String
+  role      Role             @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  moduleKey String
+  module    PermissionModule @relation(fields: [moduleKey], references: [key])
+  view      Boolean          @default(false)
+  create    Boolean          @default(false)
+  edit      Boolean          @default(false)
+  delete    Boolean          @default(false)
+  locked    Boolean          @default(false)
+
+  @@unique([roleId, moduleKey])
+  @@index([roleId])
+}
+
+model User {
+  id                 String     @id @default(cuid())
+  email              String     @unique
+  phone              String?
+  passwordHash       String
+  roleId             String
+  role               Role       @relation(fields: [roleId], references: [id])
+  campusId           String?
+  campus             Campus?    @relation(fields: [campusId], references: [id])
+  status             UserStatus @default(ACTIVE)
+  mustChangePassword Boolean    @default(true)
+  tokenVersion       Int        @default(1)
+  lastLoginAt        DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  studentProfile  Student?
+  teacherProfile  Teacher?
+  guardianProfile Guardian?
+
+  refreshTokens     RefreshToken[]
+  passwordResetOtps PasswordResetOtp[]
+  loginInviteTokens LoginInviteToken[]
+  auditLogsAsActor  AuditLog[]         @relation("AuditActor")
+  activityAsActor   ActivityLogEntry[] @relation("ActivityActor")
+
+  @@index([campusId])
+  @@index([roleId])
+}
+
+/// Refresh-token rotation with server-side revocation, since a JWT access
+/// token can't be invalidated on its own before natural expiry.
+model RefreshToken {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash         String    @unique
+  issuedAt          DateTime  @default(now())
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  replacedByTokenId String?
+  ipAddress         String?
+  userAgent         String?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetOtp {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  otpHash    String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}
+
+/// A single-use, expiring "click to log in" link sent in a new account's
+/// welcome email (see mailer.service.js#sendWelcomeEmail) — lets a new
+/// student/teacher/guardian log in directly from the email instead of
+/// typing the temporary password. Same shape and discipline as
+/// PasswordResetOtp: only the hash is ever stored, `consumedAt` blocks
+/// replay, `expiresAt` bounds its lifetime.
+model LoginInviteToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// =========================================================================
+// CAMPUS / ACADEMIC STRUCTURE
+// =========================================================================
+
+model Campus {
+  id              String       @id @default(cuid())
+  campusCode      String       @unique
+  sequenceNumber  Int          @unique @default(autoincrement())
+  name            String
+  location        String
+  address         String
+  city            String
+  postalCode      String?
+  contactNumber   String
+  shift           String
+  rooms           Int          @default(0)
+  initialCapacity Int?
+  facilities      String[]     @default([])
+  principalId     String?
+  principal       Teacher?     @relation("CampusPrincipal", fields: [principalId], references: [id])
+  status          CampusStatus @default(ACTIVE)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  users              User[]
+  students           Student[]
+  teachers           Teacher[]
+  classSections      ClassSection[]
+  feeInvoices        FeeInvoice[]
+  feeTransactions    FeeTransaction[]
+  expenses           Expense[]
+  salaryRecords      TeacherSalaryRecord[]
+  broadcastMessages  BroadcastMessage[]
+  enrollmentCounters EnrollmentSequenceCounter[]
+}
+
+model Grade {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  shortCode    String   @unique
+  displayOrder Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  feeHeads      GradeFeeHead[]
+  gradeSubjects GradeSubject[]
+  classSections ClassSection[]
+}
+
+model GradeFeeHead {
+  id        String  @id @default(cuid())
+  gradeId   String
+  grade     Grade   @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  label     String
+  amount    Decimal @db.Decimal(12, 2)
+  sortOrder Int     @default(0)
+
+  @@index([gradeId])
+}
+
+model Subject {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  icon      String
+  createdAt DateTime @default(now())
+
+  gradeSubjects   GradeSubject[]
+  teacherSubjects TeacherSubject[]
+  timetableSlots  TimetableSlot[]
+}
+
+model GradeSubject {
+  id        String  @id @default(cuid())
+  gradeId   String
+  grade     Grade   @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  subjectId String
+  subject   Subject @relation(fields: [subjectId], references: [id])
+  sortOrder Int     @default(0)
+
+  @@unique([gradeId, subjectId])
+}
+
+/// Roster-level unit — distinct from Grade (curriculum/fee level). All
+/// sections of a Grade share the same subjects and fee structure; only
+/// teacher/room/roster differ per section.
+model ClassSection {
+  id           String   @id @default(cuid())
+  code         String
+  gradeId      String
+  grade        Grade    @relation(fields: [gradeId], references: [id])
+  campusId     String
+  campus       Campus   @relation(fields: [campusId], references: [id])
+  section      String
+  subjectFocus String?
+  teacherId    String?
+  teacher      Teacher? @relation("HomeroomTeacher", fields: [teacherId], references: [id])
+  room         String?
+  capacity     Int?
+  status       ClassSectionStatus @default(ACTIVE)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  students       Student[]
+  timetableSlots TimetableSlot[]
+  attendanceRows StudentAttendance[]
+  activityAsRelated ActivityLogEntry[]
+
+  @@unique([gradeId, campusId, section])
+  @@index([campusId])
+}
+
+model Department {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  code          String   @unique
+  headTeacherId String?
+  headTeacher   Teacher? @relation("DepartmentHead", fields: [headTeacherId], references: [id])
+  description   String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  teachers Teacher[]
+  roles    Role[]
+}
+
+// =========================================================================
+// PEOPLE
+// =========================================================================
+
+/// Normalized so one guardian record can cover multiple siblings and back a
+/// real parent-portal login — the frontend's flat guardianName/contact/email
+/// strings are serialized FROM this relation at the API layer.
+model Guardian {
+  id     String  @id @default(cuid())
+  name   String
+  phone  String
+  email  String?
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id])
+
+  students Student[]
+}
+
+model Student {
+  id             String        @id @default(cuid())
+  displayId      String        @unique
+  rollNo         String
+  name           String
+  gender         Gender
+  dob            DateTime      @db.Date
+  enrollmentDate DateTime      @db.Date
+  classSectionId String
+  classSection   ClassSection  @relation(fields: [classSectionId], references: [id])
+  guardianId     String
+  guardian       Guardian      @relation(fields: [guardianId], references: [id])
+  studentContact String?
+  studentEmail   String?
+  userId         String?       @unique
+  user           User?         @relation(fields: [userId], references: [id])
+  campusId       String
+  campus         Campus        @relation(fields: [campusId], references: [id])
+  photoSeed      String
+  status         StudentStatus @default(ACTIVE)
+  archivedAt     DateTime?
+  archivedReason String?
+
+  /// Cache of current month's fee status; justified exception to "don't
+  /// store derived data" because it's read on every student list row. Kept
+  /// in sync transactionally whenever the current-month FeeInvoice status
+  /// changes.
+  feeStatus StudentFeeStatus @default(PENDING)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  customFeeHeads    StudentFeeOverrideHead[]
+  feeInvoices       FeeInvoice[]
+  feeTransactions   FeeTransaction[]
+  attendanceRows    StudentAttendance[]
+  contactMessages   ContactMessage[]
+  activityAsRelated ActivityLogEntry[]       @relation("ActivityStudent")
+  relatedFiles      File[]                   @relation("StudentFiles")
+
+  @@unique([classSectionId, rollNo])
+  @@index([campusId])
+  @@index([classSectionId])
+  @@index([status])
+}
+
+/// Per-student override of the grade's fee structure — used when a student
+/// doesn't pay full tuition or isn't enrolled in every part of the school.
+model StudentFeeOverrideHead {
+  id        String  @id @default(cuid())
+  studentId String
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  label     String
+  amount    Decimal @db.Decimal(12, 2)
+  sortOrder Int     @default(0)
+
+  @@index([studentId])
+}
+
+model Teacher {
+  id             String        @id @default(cuid())
+  employeeId     String        @unique
+  name           String
+  gender         Gender?
+  departmentId   String
+  department     Department    @relation(fields: [departmentId], references: [id])
+  joiningDate    DateTime      @db.Date
+  teacherContact String
+  teacherEmail   String
+  userId         String?       @unique
+  user           User?         @relation(fields: [userId], references: [id])
+  campusId       String
+  campus         Campus        @relation(fields: [campusId], references: [id])
+  status         TeacherStatus @default(ACTIVE)
+  archivedAt     DateTime?
+  photoSeed      String
+
+  /// Cache of current month's salary status; same justified-exception
+  /// reasoning as Student.feeStatus.
+  salaryStatus SalaryStatus @default(PENDING)
+  salaryAmount Decimal      @db.Decimal(12, 2)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subjects            TeacherSubject[]
+  homeroomSections    ClassSection[]        @relation("HomeroomTeacher")
+  principalOfCampuses Campus[]              @relation("CampusPrincipal")
+  headOfDepartments   Department[]          @relation("DepartmentHead")
+  timetableSlots      TimetableSlot[]
+  attendanceRows      TeacherAttendance[]
+  salaryRecords       TeacherSalaryRecord[]
+  contactMessages     ContactMessage[]
+  activityAsRelated   ActivityLogEntry[]    @relation("ActivityTeacher")
+  relatedFiles        File[]                @relation("TeacherFiles")
+
+  @@index([campusId])
+  @@index([departmentId])
+  @@index([status])
+}
+
+model TeacherSubject {
+  id        String  @id @default(cuid())
+  teacherId String
+  teacher   Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  subjectId String
+  subject   Subject @relation(fields: [subjectId], references: [id])
+
+  @@unique([teacherId, subjectId])
+}
+
+/// Atomic, race-free per-(campus, year, month, gender, entityType) running
+/// number, incremented via a single atomic upsert statement — fixes the
+/// student/teacher display-ID collision bug present in the frontend mock's
+/// generator (no per-enrollment sequence existed there).
+model EnrollmentSequenceCounter {
+  id         String               @id @default(cuid())
+  campusId   String
+  campus     Campus               @relation(fields: [campusId], references: [id])
+  year       Int
+  month      Int
+  genderCode String
+  entityType EnrollmentEntityType
+  lastValue  Int                  @default(0)
+
+  @@unique([campusId, year, month, genderCode, entityType])
+}
+
+// =========================================================================
+// FEE / FINANCIAL
+// =========================================================================
+
+/// One row per student per billing month — the real, persisted replacement
+/// for the client-fabricated monthly fee ledger. Line items are snapshotted
+/// at generation time so later fee-structure edits never silently rewrite
+/// historical invoices.
+model FeeInvoice {
+  id             String        @id @default(cuid())
+  studentId      String
+  student        Student       @relation(fields: [studentId], references: [id])
+  classSectionId String
+  campusId       String
+  campus         Campus        @relation(fields: [campusId], references: [id])
+  periodYear     Int
+  periodMonth    Int
+  dueDate        DateTime      @db.Date
+  totalAmount    Decimal       @db.Decimal(12, 2)
+  status         InvoiceStatus @default(PENDING)
+  generatedAt    DateTime      @default(now())
+
+  items    FeeInvoiceItem[]
+  payments FeeInvoicePayment[]
+
+  @@unique([studentId, periodYear, periodMonth])
+  @@index([campusId, periodYear, periodMonth])
+  @@index([status])
+}
+
+model FeeInvoiceItem {
+  id        String     @id @default(cuid())
+  invoiceId String
+  invoice   FeeInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  label     String
+  amount    Decimal    @db.Decimal(12, 2)
+}
+
+model FeeTransaction {
+  id                      String            @id @default(cuid())
+  displayId               String            @unique
+  studentId               String
+  student                 Student           @relation(fields: [studentId], references: [id])
+  campusId                String
+  campus                  Campus            @relation(fields: [campusId], references: [id])
+  amount                  Decimal           @db.Decimal(12, 2)
+  method                  PaymentMethod
+  status                  TransactionStatus @default(PENDING)
+  paidAt                  DateTime          @default(now())
+  recordedByUserId        String
+  reversalOfTransactionId String?           @unique
+  reversalOf              FeeTransaction?   @relation("TransactionReversal", fields: [reversalOfTransactionId], references: [id])
+  reversedBy              FeeTransaction?   @relation("TransactionReversal")
+
+  items               FeeTransactionItem[]
+  invoiceApplications FeeInvoicePayment[]
+  activityAsRelated   ActivityLogEntry[]   @relation("ActivityTransaction")
+
+  @@index([studentId])
+  @@index([campusId, paidAt])
+  @@index([status])
+}
+
+model FeeTransactionItem {
+  id            String         @id @default(cuid())
+  transactionId String
+  transaction   FeeTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  label         String
+  amount        Decimal        @db.Decimal(12, 2)
+}
+
+/// Join supporting split/partial payments — one transaction can pay down
+/// one or more invoices, one invoice can be paid across multiple transactions.
+model FeeInvoicePayment {
+  id            String         @id @default(cuid())
+  transactionId String
+  transaction   FeeTransaction @relation(fields: [transactionId], references: [id])
+  invoiceId     String
+  invoice       FeeInvoice     @relation(fields: [invoiceId], references: [id])
+  amountApplied Decimal        @db.Decimal(12, 2)
+
+  @@unique([transactionId, invoiceId])
+}
+
+model Expense {
+  id                  String   @id @default(cuid())
+  category            String
+  amount              Decimal  @db.Decimal(12, 2)
+  expenseDate          DateTime @db.Date
+  description          String
+  campusId             String
+  campus               Campus   @relation(fields: [campusId], references: [id])
+  recordedByUserId     String
+  receiptFileId        String?
+  receiptFile          File?    @relation(fields: [receiptFileId], references: [id])
+  reversalOfExpenseId  String?  @unique
+  reversalOf           Expense? @relation("ExpenseReversal", fields: [reversalOfExpenseId], references: [id])
+  reversedBy           Expense? @relation("ExpenseReversal")
+  createdAt            DateTime @default(now())
+
+  @@index([campusId, expenseDate])
+}
+
+/// One row per teacher per payroll month — real replacement for the
+/// fabricated salary ledger.
+model TeacherSalaryRecord {
+  id          String       @id @default(cuid())
+  teacherId   String
+  teacher     Teacher      @relation(fields: [teacherId], references: [id])
+  campusId    String
+  campus      Campus       @relation(fields: [campusId], references: [id])
+  periodYear  Int
+  periodMonth Int
+  amount      Decimal      @db.Decimal(12, 2)
+  status      SalaryStatus @default(PENDING)
+  generatedAt DateTime     @default(now())
+
+  payments SalaryPayment[]
+
+  @@unique([teacherId, periodYear, periodMonth])
+  @@index([campusId, periodYear, periodMonth])
+}
+
+model SalaryPayment {
+  id                  String              @id @default(cuid())
+  salaryRecordId      String
+  salaryRecord        TeacherSalaryRecord @relation(fields: [salaryRecordId], references: [id])
+  amount              Decimal             @db.Decimal(12, 2)
+  method              PaymentMethod
+  paidAt              DateTime            @default(now())
+  recordedByUserId    String
+  reversalOfPaymentId String?             @unique
+  reversalOf          SalaryPayment?      @relation("SalaryPaymentReversal", fields: [reversalOfPaymentId], references: [id])
+  reversedBy          SalaryPayment?      @relation("SalaryPaymentReversal")
+
+  @@index([salaryRecordId])
+}
+
+// =========================================================================
+// ATTENDANCE
+// =========================================================================
+
+model StudentAttendance {
+  id             String           @id @default(cuid())
+  studentId      String
+  student        Student          @relation(fields: [studentId], references: [id])
+  classSectionId String
+  classSection   ClassSection     @relation(fields: [classSectionId], references: [id])
+  date           DateTime         @db.Date
+  status         AttendanceStatus
+  markedByUserId String
+  editedByUserId String?
+  editedAt       DateTime?
+  remarks        String?
+  createdAt      DateTime         @default(now())
+
+  @@unique([studentId, date])
+  @@index([classSectionId, date])
+}
+
+model TeacherAttendance {
+  id             String           @id @default(cuid())
+  teacherId      String
+  teacher        Teacher          @relation(fields: [teacherId], references: [id])
+  date           DateTime         @db.Date
+  status         AttendanceStatus
+  markedByUserId String
+  editedByUserId String?
+  editedAt       DateTime?
+  remarks        String?
+  createdAt      DateTime         @default(now())
+
+  @@unique([teacherId, date])
+  @@index([date])
+}
+
+// =========================================================================
+// TIMETABLE / PERIOD SCHEDULE
+// =========================================================================
+
+/// Singleton row (id fixed = 1 by convention, enforced in the service layer).
+model SchoolSettings {
+  id          Int         @id @default(1)
+  workingDays DayOfWeek[] @default([MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY])
+  updatedAt   DateTime    @updatedAt
+}
+
+/// A school-wide (not campus-scoped) calendar holiday, e.g. a national or
+/// religious holiday. Attendance cannot be marked for a date that has a
+/// Holiday row — enforced in attendance.service.js via
+/// holiday.service.js's assertAttendanceMarkableDate().
+model Holiday {
+  id              String   @id @default(cuid())
+  date            DateTime @unique @db.Date
+  name            String
+  description     String?
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+}
+
+model PeriodScheduleVersion {
+  id              String   @id @default(cuid())
+  effectiveMonth  Int
+  effectiveYear   Int
+  label           String?
+  createdByUserId String
+  createdAt       DateTime @default(now())
+
+  periods  TimetableSlot[]
+  slotDefs PeriodSlotDef[]
+
+  @@unique([effectiveYear, effectiveMonth])
+}
+
+model PeriodSlotDef {
+  id        String                @id @default(cuid())
+  versionId String
+  version   PeriodScheduleVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  label     String
+  startTime String
+  endTime   String
+  isBreak   Boolean               @default(false)
+  sortOrder Int                   @default(0)
+  /// ALL_DAYS = same period structure every working day (the original,
+  /// still-default behavior). A specific day = this schedule version has a
+  /// different period structure per day, and this def only applies to that
+  /// one day — see timetable.service.js's serializeVersion/assignSlot for
+  /// how the two modes are resolved.
+  dayOfWeek PeriodSlotDefDay      @default(ALL_DAYS)
+
+  timetableSlots TimetableSlot[]
+
+  @@unique([versionId, dayOfWeek, label])
+}
+
+model TimetableSlot {
+  id              String                @id @default(cuid())
+  versionId       String
+  version         PeriodScheduleVersion @relation(fields: [versionId], references: [id])
+  periodSlotDefId String
+  periodSlotDef   PeriodSlotDef         @relation(fields: [periodSlotDefId], references: [id])
+  dayOfWeek       DayOfWeek
+  classSectionId  String
+  classSection    ClassSection          @relation(fields: [classSectionId], references: [id])
+  subjectId       String
+  subject         Subject               @relation(fields: [subjectId], references: [id])
+  teacherId       String
+  teacher         Teacher               @relation(fields: [teacherId], references: [id])
+  createdByUserId String
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@unique([versionId, dayOfWeek, periodSlotDefId, classSectionId])
+  @@unique([versionId, dayOfWeek, periodSlotDefId, teacherId])
+  @@index([teacherId])
+  @@index([classSectionId])
+}
+
+// =========================================================================
+// MESSAGING / NOTIFICATIONS
+// =========================================================================
+
+model BroadcastMessage {
+  id                  String           @id @default(cuid())
+  senderUserId        String
+  recipientGroupLabel String
+  recipientFilter     Json
+  channel             BroadcastChannel
+  messageBody         String           @db.VarChar(600)
+  campusId            String?
+  campus              Campus?          @relation(fields: [campusId], references: [id])
+  sentAt              DateTime         @default(now())
+
+  deliveries        BroadcastRecipientDelivery[]
+  activityAsRelated ActivityLogEntry[]            @relation("ActivityBroadcast")
+
+  @@index([campusId, sentAt])
+}
+
+model BroadcastRecipientDelivery {
+  id                String           @id @default(cuid())
+  broadcastId       String
+  broadcast         BroadcastMessage @relation(fields: [broadcastId], references: [id], onDelete: Cascade)
+  recipientUserId   String
+  channel           BroadcastChannel
+  status            DeliveryStatus   @default(PENDING)
+  deliveredAt       DateTime?
+  errorMessage      String?
+  providerMessageId String?
+
+  @@unique([broadcastId, recipientUserId])
+  @@index([broadcastId, status])
+}
+
+/// Simpler 1:1 "Contact Guardian" / "Contact Teacher" flow from a profile page.
+model ContactMessage {
+  id              String           @id @default(cuid())
+  senderUserId    String
+  recipientUserId String
+  aboutStudentId  String?
+  aboutStudent    Student?         @relation(fields: [aboutStudentId], references: [id])
+  aboutTeacherId  String?
+  aboutTeacher    Teacher?         @relation(fields: [aboutTeacherId], references: [id])
+  channel         BroadcastChannel
+  body            String           @db.VarChar(600)
+  status          DeliveryStatus   @default(PENDING)
+  sentAt          DateTime         @default(now())
+
+  @@index([recipientUserId])
+}
+
+// =========================================================================
+// ACTIVITY FEED (user-facing, navigable) — explicit "exclusive-arc" FKs
+// =========================================================================
+
+/// Prisma has no native polymorphic relations. Rather than a generic
+/// entityType+entityId pair (which loses referential integrity), this uses
+/// explicit nullable FKs — exactly one populated per row depending on the
+/// activity kind, enforced in the service layer.
+model ActivityLogEntry {
+  id          String         @id @default(cuid())
+  title       String
+  detail      String
+  status      ActivityStatus
+  icon        String
+  actorUserId String?
+  actor       User?          @relation("ActivityActor", fields: [actorUserId], references: [id])
+  campusId    String?
+
+  relatedStudentId      String?
+  relatedStudent        Student?          @relation("ActivityStudent", fields: [relatedStudentId], references: [id])
+  relatedTeacherId      String?
+  relatedTeacher        Teacher?          @relation("ActivityTeacher", fields: [relatedTeacherId], references: [id])
+  relatedClassSectionId String?
+  relatedClassSection   ClassSection?     @relation(fields: [relatedClassSectionId], references: [id])
+  relatedTransactionId  String?
+  relatedTransaction    FeeTransaction?   @relation("ActivityTransaction", fields: [relatedTransactionId], references: [id])
+  relatedBroadcastId    String?
+  relatedBroadcast      BroadcastMessage? @relation("ActivityBroadcast", fields: [relatedBroadcastId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([campusId, createdAt])
+  @@index([createdAt])
+}
+
+// =========================================================================
+// AUDIT LOG (compliance/security — deliberately non-relational target)
+// =========================================================================
+
+/// Distinct from ActivityLogEntry: must log against ANY table/action
+/// including hard deletes of the target row, so it intentionally uses a
+/// plain (non-FK) entityType+entityId pair — this is not a Prisma relation,
+/// so it never hits the "no polymorphic relations" limitation, and it
+/// survives deletion/archival of whatever it references.
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  actor       User?    @relation("AuditActor", fields: [actorUserId], references: [id])
+  action      String
+  entityType  String
+  entityId    String?
+  beforeData  Json?
+  afterData   Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+}
+
+// =========================================================================
+// FILES
+// =========================================================================
+
+model File {
+  id                     String      @id @default(cuid())
+  // Cloudinary asset identity — together these are everything needed to
+  // rebuild a (signed, for private files) delivery URL on demand. There is
+  // no local/on-disk path anymore: Vercel's filesystem is ephemeral, so the
+  // actual bytes live in Cloudinary, not next to this row.
+  cloudinaryPublicId     String      @unique
+  cloudinaryResourceType String
+  cloudinaryFormat       String
+  originalNameSafe       String
+  mimeType               String
+  sizeBytes              Int
+  purpose                FilePurpose
+  uploadedByUserId       String
+  isPublic               Boolean     @default(false)
+  createdAt              DateTime    @default(now())
+
+  relatedStudentId String?
+  relatedStudent   Student?  @relation("StudentFiles", fields: [relatedStudentId], references: [id])
+  relatedTeacherId String?
+  relatedTeacher   Teacher?  @relation("TeacherFiles", fields: [relatedTeacherId], references: [id])
+  expenses         Expense[]
+
+  @@index([relatedStudentId])
+  @@index([relatedTeacherId])
+}

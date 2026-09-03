@@ -1,0 +1,346 @@
+const { prisma } = require("../config/prisma");
+const { AppError } = require("../utils/appError");
+const { toPrismaPage, buildMeta } = require("../utils/pagination");
+const { resolveCampusFilter } = require("../utils/campusFilter");
+const { writeAuditLog } = require("./audit.service");
+const { assertAttendanceMarkableDate } = require("./holiday.service");
+
+/**
+ * Builds a UTC-midnight Date — the only representation that round-trips
+ * exactly through a @db.Date column. Prisma reads a @db.Date column's
+ * calendar day from the UTC portion of the JS Date instant it's given, so a
+ * LOCAL-midnight Date (e.g. `new Date(y, m, d)`) silently truncates to the
+ * previous UTC day on any server ahead of UTC — confirmed live on this
+ * Asia/Karachi (UTC+5) deployment, where every attendance date was being
+ * stored one calendar day earlier than intended.
+ */
+function utcDate(year, month, day) {
+  return new Date(Date.UTC(year, month, day));
+}
+
+/**
+ * Normalizes an already-UTC-midnight Date (e.g. from z.coerce.date() on a
+ * "YYYY-MM-DD" input, which the ECMAScript spec parses as UTC midnight) by
+ * rebuilding it from its UTC components. A no-op for a clean date-only
+ * input; a safety net if a caller ever passes a full timestamp.
+ */
+function toDateOnly(date) {
+  return utcDate(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+}
+
+/**
+ * Same normalization, but for "the current moment" — reads the server's
+ * LOCAL calendar day (the school's actual "today", since this deployment's
+ * local timezone is the school's own), then builds a UTC-midnight Date for
+ * it. Local (not UTC) accessors are deliberate here: unlike toDateOnly's
+ * already-UTC-normalized input, `now` is a live timestamp, and "today" must
+ * mean the school's local today, not UTC's.
+ */
+function toLocalDateOnly(date) {
+  return utcDate(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+/**
+ * A teacher may only mark attendance for their OWN homeroom class — not
+ * just any class they teach a period in. Cross-campus roles and
+ * non-teacher elevated roles (e.g. accountant covering for someone) bypass
+ * this check; their access is governed by the `attendance:create`
+ * permission alone.
+ */
+async function assertTeacherCanMarkClass(actorUser, classSectionId) {
+  if (actorUser.role.isCrossCampus) return;
+  if (!actorUser.teacherProfile) return;
+
+  const isHomeroom = await prisma.classSection.findFirst({ where: { id: classSectionId, teacherId: actorUser.teacherProfile.id } });
+  if (!isHomeroom) {
+    throw AppError.forbidden("You are not assigned to this class. Only the homeroom teacher can mark attendance for a class.");
+  }
+}
+
+/** Same-day corrections stay open to whoever is marking; a *past* date's
+ * attendance becomes Super-Admin-only to edit (mirrors the
+ * role.shortCode !== "super_admin" pattern used for permanent-delete
+ * guards elsewhere in this codebase). */
+function assertAttendanceEditAllowed(actorUser, recordDate) {
+  const today = toLocalDateOnly(new Date());
+  if (recordDate.getTime() < today.getTime() && actorUser.role.shortCode !== "super_admin") {
+    throw AppError.forbidden("Only a Super Admin can edit a past date's attendance.");
+  }
+}
+
+function serializeStudentAttendance(row) {
+  return {
+    id: row.id,
+    studentId: row.studentId,
+    studentName: row.student?.name,
+    classSectionId: row.classSectionId,
+    date: row.date,
+    status: row.status,
+    remarks: row.remarks,
+    editedAt: row.editedAt,
+  };
+}
+
+/**
+ * Bulk mark is an upsert on the (studentId, date) unique constraint —
+ * re-submitting the same day's marks (e.g. correcting a typo before
+ * finishing the session) simply overwrites, rather than throwing a
+ * duplicate-key error. Genuine after-the-fact edits to historical
+ * attendance go through the dedicated PATCH endpoint instead, which
+ * stamps editedByUserId/editedAt for the audit trail.
+ */
+async function markStudentAttendance({ classSectionId, date, marks }, actorUser, req) {
+  await assertTeacherCanMarkClass(actorUser, classSectionId);
+  await assertAttendanceMarkableDate(date);
+  // This is an upsert (see below) — a non-super-admin re-submitting a PAST
+  // date's marks would otherwise silently rewrite an already-recorded day
+  // through this same "Save" call, bypassing the edit restriction entirely.
+  assertAttendanceEditAllowed(actorUser, toDateOnly(date));
+
+  const studentIds = marks.map((m) => m.studentId);
+  const validStudents = await prisma.student.findMany({ where: { id: { in: studentIds }, classSectionId } });
+  if (validStudents.length !== studentIds.length) {
+    throw AppError.badRequest("One or more students do not belong to this class.");
+  }
+
+  const dayOnly = toDateOnly(date);
+
+  const rows = await prisma.$transaction(
+    marks.map((mark) =>
+      prisma.studentAttendance.upsert({
+        where: { studentId_date: { studentId: mark.studentId, date: dayOnly } },
+        create: { studentId: mark.studentId, classSectionId, date: dayOnly, status: mark.status, remarks: mark.remarks, markedByUserId: actorUser.id },
+        update: { status: mark.status, remarks: mark.remarks },
+        include: { student: true },
+      }),
+    ),
+  );
+
+  await writeAuditLog({
+    actorUserId: actorUser.id,
+    action: "MARK_STUDENT_ATTENDANCE",
+    entityType: "ClassSection",
+    entityId: classSectionId,
+    afterData: { date: dayOnly, count: marks.length },
+    req,
+  });
+
+  return rows.map(serializeStudentAttendance);
+}
+
+async function updateStudentAttendance(id, { status, remarks }, actorUser, req) {
+  const existing = await prisma.studentAttendance.findUnique({ where: { id } });
+  if (!existing) throw AppError.notFound("Attendance record not found.");
+
+  await assertTeacherCanMarkClass(actorUser, existing.classSectionId);
+  assertAttendanceEditAllowed(actorUser, existing.date);
+
+  const updated = await prisma.studentAttendance.update({
+    where: { id },
+    data: { status, remarks, editedByUserId: actorUser.id, editedAt: new Date() },
+    include: { student: true },
+  });
+
+  await writeAuditLog({
+    actorUserId: actorUser.id,
+    action: "EDIT_STUDENT_ATTENDANCE",
+    entityType: "StudentAttendance",
+    entityId: id,
+    beforeData: { status: existing.status },
+    afterData: { status },
+    req,
+  });
+
+  return serializeStudentAttendance(updated);
+}
+
+async function listStudentAttendance(query, campusScope) {
+  const effectiveCampusId = resolveCampusFilter(campusScope, query.campusId);
+  const where = {
+    ...(query.classSectionId ? { classSectionId: query.classSectionId } : {}),
+    ...(query.studentId ? { studentId: query.studentId } : {}),
+    ...(query.date ? { date: toDateOnly(query.date) } : {}),
+    ...(effectiveCampusId ? { student: { campusId: effectiveCampusId } } : {}),
+  };
+  const [rows, total] = await Promise.all([
+    prisma.studentAttendance.findMany({
+      where,
+      include: { student: true },
+      orderBy: { date: "desc" },
+      ...toPrismaPage(query),
+    }),
+    prisma.studentAttendance.count({ where }),
+  ]);
+  return { data: rows.map(serializeStudentAttendance), meta: buildMeta(query, total) };
+}
+
+function serializeTeacherAttendance(row) {
+  return {
+    id: row.id,
+    teacherId: row.teacherId,
+    teacherName: row.teacher?.name,
+    date: row.date,
+    status: row.status,
+    remarks: row.remarks,
+  };
+}
+
+async function markTeacherAttendance({ date, marks }, actorUserId, req) {
+  await assertAttendanceMarkableDate(date);
+
+  const dayOnly = toDateOnly(date);
+
+  const rows = await prisma.$transaction(
+    marks.map((mark) =>
+      prisma.teacherAttendance.upsert({
+        where: { teacherId_date: { teacherId: mark.teacherId, date: dayOnly } },
+        create: { teacherId: mark.teacherId, date: dayOnly, status: mark.status, remarks: mark.remarks, markedByUserId: actorUserId },
+        update: { status: mark.status, remarks: mark.remarks },
+        include: { teacher: true },
+      }),
+    ),
+  );
+
+  await writeAuditLog({ actorUserId, action: "MARK_TEACHER_ATTENDANCE", entityType: "TeacherAttendance", afterData: { date: dayOnly, count: marks.length }, req });
+  return rows.map(serializeTeacherAttendance);
+}
+
+async function listTeacherAttendance(query, campusScope) {
+  const effectiveCampusId = resolveCampusFilter(campusScope, query.campusId);
+  const where = {
+    ...(query.teacherId ? { teacherId: query.teacherId } : {}),
+    ...(query.date ? { date: toDateOnly(query.date) } : {}),
+    ...(effectiveCampusId ? { teacher: { campusId: effectiveCampusId } } : {}),
+  };
+  const [rows, total] = await Promise.all([
+    prisma.teacherAttendance.findMany({ where, include: { teacher: true }, orderBy: { date: "desc" }, ...toPrismaPage(query) }),
+    prisma.teacherAttendance.count({ where }),
+  ]);
+  return { data: rows.map(serializeTeacherAttendance), meta: buildMeta(query, total) };
+}
+
+// ---------------------------------------------------------------------------
+// Summaries — real replacements for the frontend's fabricated
+// attendance-history.ts (which hashed an entity's id to fake a plausible
+// history). These read real StudentAttendance/TeacherAttendance rows.
+// ---------------------------------------------------------------------------
+
+/** Clamps the "which of the `monthsBack` tiles is the detail view showing"
+ * offset (0 = the current month, the last/rightmost tile) into range —
+ * a bad/out-of-range query param falls back to the current month rather
+ * than producing a nonsensical detail view. */
+function clampMonthsAgo(monthsAgo, monthsBack) {
+  const n = Number(monthsAgo);
+  if (!Number.isInteger(n) || n < 0) return 0;
+  return Math.min(n, monthsBack - 1);
+}
+
+async function getStudentAttendanceSummary(studentId, monthsBack = 6, monthsAgo = 0) {
+  const student = await prisma.student.findUnique({ where: { id: studentId } });
+  if (!student) throw AppError.notFound("Student not found.");
+  const targetMonthsAgo = clampMonthsAgo(monthsAgo, monthsBack);
+
+  const now = new Date();
+  const monthly = [];
+  for (let i = monthsBack - 1; i >= 0; i--) {
+    const start = utcDate(now.getFullYear(), now.getMonth() - i, 1);
+    const end = utcDate(now.getFullYear(), now.getMonth() - i + 1, 1);
+    const [presentCount, totalCount] = await Promise.all([
+      prisma.studentAttendance.count({ where: { studentId, date: { gte: start, lt: end }, status: "PRESENT" } }),
+      prisma.studentAttendance.count({ where: { studentId, date: { gte: start, lt: end } } }),
+    ]);
+    monthly.push({
+      label: start.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }),
+      percent: totalCount > 0 ? Math.round((presentCount / totalCount) * 100) : null,
+    });
+  }
+
+  // The "detail" month — defaults to the current month (targetMonthsAgo=0,
+  // the same as before this was made selectable) but can be any of the
+  // `monthsBack` tiles above, so clicking an older month in the overview
+  // strip shows that month's actual day-by-day grid instead of always
+  // today's.
+  const monthStart = utcDate(now.getFullYear(), now.getMonth() - targetMonthsAgo, 1);
+  const monthEnd = utcDate(now.getFullYear(), now.getMonth() - targetMonthsAgo + 1, 1);
+  const daily = await prisma.studentAttendance.findMany({
+    where: { studentId, date: { gte: monthStart, lt: monthEnd } },
+    orderBy: { date: "asc" },
+  });
+
+  return {
+    monthLabel: monthStart.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }),
+    periodYear: monthStart.getUTCFullYear(),
+    periodMonth: monthStart.getUTCMonth() + 1,
+    monthlySummary: monthly,
+    days: daily.map((d) => ({ day: d.date.getUTCDate(), status: d.status.toLowerCase() })),
+  };
+}
+
+async function getTeacherAttendanceSummary(teacherId, monthsBack = 6, monthsAgo = 0) {
+  const teacher = await prisma.teacher.findUnique({ where: { id: teacherId } });
+  if (!teacher) throw AppError.notFound("Teacher not found.");
+  const targetMonthsAgo = clampMonthsAgo(monthsAgo, monthsBack);
+
+  const now = new Date();
+  const monthly = [];
+  for (let i = monthsBack - 1; i >= 0; i--) {
+    const start = utcDate(now.getFullYear(), now.getMonth() - i, 1);
+    const end = utcDate(now.getFullYear(), now.getMonth() - i + 1, 1);
+    const [presentCount, totalCount] = await Promise.all([
+      prisma.teacherAttendance.count({ where: { teacherId, date: { gte: start, lt: end }, status: "PRESENT" } }),
+      prisma.teacherAttendance.count({ where: { teacherId, date: { gte: start, lt: end } } }),
+    ]);
+    monthly.push({
+      label: start.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }),
+      percent: totalCount > 0 ? Math.round((presentCount / totalCount) * 100) : null,
+    });
+  }
+
+  const monthStart = utcDate(now.getFullYear(), now.getMonth() - targetMonthsAgo, 1);
+  const monthEnd = utcDate(now.getFullYear(), now.getMonth() - targetMonthsAgo + 1, 1);
+  const daily = await prisma.teacherAttendance.findMany({ where: { teacherId, date: { gte: monthStart, lt: monthEnd } }, orderBy: { date: "asc" } });
+
+  return {
+    monthLabel: monthStart.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }),
+    periodYear: monthStart.getUTCFullYear(),
+    periodMonth: monthStart.getUTCMonth() + 1,
+    monthlySummary: monthly,
+    days: daily.map((d) => ({ day: d.date.getUTCDate(), status: d.status.toLowerCase() })),
+  };
+}
+
+/** Today's present/absent % across the campus, for the dashboard. */
+async function getAttendanceOverview(campusScope, queryCampusId) {
+  const effectiveCampusId = resolveCampusFilter(campusScope, queryCampusId);
+  const today = toLocalDateOnly(new Date());
+
+  const studentWhere = { date: today, ...(effectiveCampusId ? { student: { campusId: effectiveCampusId } } : {}) };
+  const [studentTotal, studentPresent] = await Promise.all([
+    prisma.studentAttendance.count({ where: studentWhere }),
+    prisma.studentAttendance.count({ where: { ...studentWhere, status: "PRESENT" } }),
+  ]);
+
+  const teacherWhere = { date: today, ...(effectiveCampusId ? { teacher: { campusId: effectiveCampusId } } : {}) };
+  const [teacherTotal, teacherPresent] = await Promise.all([
+    prisma.teacherAttendance.count({ where: teacherWhere }),
+    prisma.teacherAttendance.count({ where: { ...teacherWhere, status: "PRESENT" } }),
+  ]);
+
+  return {
+    studentAttendanceRate: studentTotal > 0 ? Math.round((studentPresent / studentTotal) * 100) : null,
+    teacherAttendanceRate: teacherTotal > 0 ? Math.round((teacherPresent / teacherTotal) * 100) : null,
+    studentsMarkedToday: studentTotal,
+    teachersMarkedToday: teacherTotal,
+  };
+}
+
+module.exports = {
+  markStudentAttendance,
+  updateStudentAttendance,
+  listStudentAttendance,
+  markTeacherAttendance,
+  listTeacherAttendance,
+  getStudentAttendanceSummary,
+  getTeacherAttendanceSummary,
+  getAttendanceOverview,
+};
