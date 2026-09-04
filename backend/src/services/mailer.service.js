@@ -1,28 +1,9 @@
-const nodemailer = require("nodemailer");
 const { env } = require("../config/env");
 
-function isMailerConfigured() {
-  return !!(env.SMTP_HOST && env.SMTP_PORT && env.SMTP_USER && env.SMTP_PASS);
-}
+const BREVO_ENDPOINT = "https://api.brevo.com/v3/smtp/email";
 
-let transporter = null;
-function getTransporter() {
-  if (!transporter) {
-    transporter = nodemailer.createTransport({
-      host: env.SMTP_HOST,
-      port: env.SMTP_PORT,
-      secure: env.SMTP_PORT === 465,
-      auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
-      // nodemailer's defaults (~2 min) let one unreachable SMTP host hang
-      // a request for as long as whatever awaits sendWelcomeEmail — cap it
-      // at 15s so a blocked/filtered outbound connection (common on free
-      // PaaS tiers) fails fast instead of stalling account creation.
-      connectionTimeout: 15_000,
-      greetingTimeout: 15_000,
-      socketTimeout: 15_000,
-    });
-  }
-  return transporter;
+function isMailerConfigured() {
+  return !!env.BREVO_API_KEY;
 }
 
 /**
@@ -32,26 +13,44 @@ function getTransporter() {
  * one-click magic-login link (see auth.service.js#createLoginInviteToken —
  * lands on /welcome, then /change-password) and keeps the temporary
  * password below it as a fallback for after that link's 7-day expiry.
- * No-ops with a console warning when SMTP isn't configured (same
+ * No-ops with a console warning when Brevo isn't configured (same
  * optional-integration treatment as SMS_API_KEY/WHATSAPP_API_TOKEN
  * elsewhere in this codebase) and never throws — a failed or unconfigured
  * send must never block account creation, which has already committed by
- * the time this runs. The console warning still logs the link so it's
- * usable in dev before any real SMTP provider is configured.
+ * the time this runs (see student.service.js / teacher.service.js, which
+ * both fire this off without awaiting it for the same reason). The
+ * console warning still logs the link so it's usable in dev before Brevo
+ * is configured.
+ *
+ * Sent via Brevo's HTTPS transactional-email API rather than SMTP — see
+ * env.js's BREVO_API_KEY comment for why plain SMTP doesn't work
+ * reliably from a Render-hosted backend.
  */
 async function sendWelcomeEmail({ to, name, roleName, password, loginUrl }) {
   if (!isMailerConfigured()) {
-    console.warn(`[mailer] SMTP not configured — skipping welcome email to ${to}. Login link: ${loginUrl}`);
+    console.warn(`[mailer] Brevo not configured — skipping welcome email to ${to}. Login link: ${loginUrl}`);
     return { sent: false };
   }
   try {
-    await getTransporter().sendMail({
-      from: `"${env.SMTP_FROM_NAME || "EWE School"}" <${env.SMTP_FROM_EMAIL || env.SMTP_USER}>`,
-      to,
-      subject: "Your EWE School login credentials",
-      text: `Hi ${name},\n\nYour ${roleName} account has been created.\n\nClick here to log in: ${loginUrl}\n\nThis link works once and expires in 7 days. After logging in you can set a new password, or keep the temporary one below.\n\nEmail: ${to}\nTemporary password: ${password}`,
-      html: `<p>Hi ${name},</p><p>Your ${roleName} account has been created.</p><p><a href="${loginUrl}" style="display:inline-block;padding:10px 20px;background:#2563eb;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;">Log In</a></p><p>This link works once and expires in 7 days. After logging in you can set a new password, or keep the temporary one below.</p><p>Email: ${to}<br>Temporary password: ${password}</p>`,
+    const res = await fetch(BREVO_ENDPOINT, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        "api-key": env.BREVO_API_KEY,
+      },
+      body: JSON.stringify({
+        sender: { name: env.SMTP_FROM_NAME || "EWE School", email: env.SMTP_FROM_EMAIL },
+        to: [{ email: to, name }],
+        subject: "Your EWE School login credentials",
+        textContent: `Hi ${name},\n\nYour ${roleName} account has been created.\n\nClick here to log in: ${loginUrl}\n\nThis link works once and expires in 7 days. After logging in you can set a new password, or keep the temporary one below.\n\nEmail: ${to}\nTemporary password: ${password}`,
+        htmlContent: `<p>Hi ${name},</p><p>Your ${roleName} account has been created.</p><p><a href="${loginUrl}" style="display:inline-block;padding:10px 20px;background:#2563eb;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;">Log In</a></p><p>This link works once and expires in 7 days. After logging in you can set a new password, or keep the temporary one below.</p><p>Email: ${to}<br>Temporary password: ${password}</p>`,
+      }),
     });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`Brevo API ${res.status}: ${body}`);
+    }
     return { sent: true };
   } catch (err) {
     console.warn(`[mailer] Failed to send welcome email to ${to}:`, err.message);

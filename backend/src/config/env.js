@@ -41,14 +41,17 @@ const envSchema = z.object({
 
   // Optional, same as the SMS/WhatsApp integrations above — onboarding
   // emails simply aren't sent (a console warning, never a crash) until
-  // these are filled in. See mailer.service.js.
-  SMTP_HOST: z.string().optional(),
-  // A blank `SMTP_PORT=` line in .env sets process.env.SMTP_PORT to "" (not
-  // undefined) — z.coerce.number() would coerce that to 0 and fail
-  // .positive(), so an empty string is explicitly treated as absent first.
-  SMTP_PORT: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().positive().optional()),
-  SMTP_USER: z.string().optional(),
-  SMTP_PASS: z.string().optional(),
+  // this is filled in. See mailer.service.js.
+  //
+  // Sent over Brevo's HTTPS API rather than raw SMTP: outbound SMTP
+  // (ports 25/465/587) is unreliable-to-blocked from free-tier PaaS
+  // hosts like Render, which made every welcome email hang until
+  // nodemailer's ~2min connection timeout and then fail anyway. An HTTP
+  // API call doesn't have that problem. Brevo specifically (over
+  // Resend/SendGrid) because its free tier can send to *any* recipient
+  // once the sender address is verified — no purchased/verified domain
+  // required, which Resend's free tier does require.
+  BREVO_API_KEY: z.string().optional(),
   SMTP_FROM_EMAIL: z.string().optional(),
   SMTP_FROM_NAME: z.string().optional(),
 });
