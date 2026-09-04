@@ -13,6 +13,13 @@ function getTransporter() {
       port: env.SMTP_PORT,
       secure: env.SMTP_PORT === 465,
       auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+      // nodemailer's defaults (~2 min) let one unreachable SMTP host hang
+      // a request for as long as whatever awaits sendWelcomeEmail — cap it
+      // at 15s so a blocked/filtered outbound connection (common on free
+      // PaaS tiers) fails fast instead of stalling account creation.
+      connectionTimeout: 15_000,
+      greetingTimeout: 15_000,
+      socketTimeout: 15_000,
     });
   }
   return transporter;

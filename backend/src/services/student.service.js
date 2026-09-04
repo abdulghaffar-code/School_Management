@@ -209,12 +209,22 @@ async function createStudent(input, actorUserId, req) {
     relatedClassSectionId: student.classSectionId,
   });
 
-  // After the transaction has committed — a slow or failed email must
-  // never roll back an already-successful account creation.
+  // After the transaction has committed, and deliberately NOT awaited — a
+  // slow or unreachable SMTP server (common on free PaaS egress) must
+  // never delay the API response the frontend is waiting on, on top of
+  // never rolling back an already-successful account creation. Each
+  // send is still wrapped so a rejected invite-token/email promise
+  // doesn't surface as an unhandled rejection.
   for (const cred of generatedCredentials) {
-    const inviteToken = await authService.createLoginInviteToken(cred.userId);
-    const loginUrl = `${env.FRONTEND_URL}/welcome?token=${inviteToken}`;
-    await mailerService.sendWelcomeEmail({ to: cred.email, name: cred.label, roleName: cred.roleName, password: cred.password, loginUrl });
+    (async () => {
+      try {
+        const inviteToken = await authService.createLoginInviteToken(cred.userId);
+        const loginUrl = `${env.FRONTEND_URL}/welcome?token=${inviteToken}`;
+        await mailerService.sendWelcomeEmail({ to: cred.email, name: cred.label, roleName: cred.roleName, password: cred.password, loginUrl });
+      } catch (err) {
+        console.warn(`[mailer] Welcome email flow failed for ${cred.email}:`, err.message);
+      }
+    })();
   }
 
   return { student: serializeStudent(student), credentials: generatedCredentials, emailAttempted: mailerService.isMailerConfigured() };
