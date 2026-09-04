@@ -77,6 +77,8 @@ Full reference with comments: `backend/.env.example`.
 | `CORS_ORIGIN` | backend | must exactly match the deployed frontend origin(s), comma-separated, no trailing slash |
 | `CLOUDINARY_*` | backend | file uploads |
 | `SEED_SUPER_ADMIN_EMAIL` / `_PASSWORD` | `prisma/seed.js` | must be a syntactically valid email or the seed script's env validation rejects it |
+| `BREVO_API_KEY` | backend, `mailer.service.js` | welcome-email delivery — see §7's note on why this is an HTTP API, not SMTP |
+| `SMTP_FROM_EMAIL` / `SMTP_FROM_NAME` | backend, `mailer.service.js` | the "from" identity on outgoing emails (must be a **verified sender** in Brevo) — named `SMTP_*` for historical reasons, no SMTP involved anymore |
 | `NEXT_PUBLIC_API_URL` | frontend (build-time) | **must include `/api`** at the end, e.g. `https://school-management-backend-9fyx.onrender.com/api` |
 
 ⚠️ **`NEXT_PUBLIC_*` variables are baked into the Next.js build at build time.** Changing one in Vercel's dashboard does nothing until you trigger a new deployment (push a commit, or use Vercel's "Redeploy" button).
@@ -174,6 +176,7 @@ Exact validation rules live in `backend/src/validators/student.validator.js` and
 - **Vercel Security Checkpoint**: automated tools (`curl`, scripts) hitting the frontend from a datacenter IP can get a JS bot-challenge page instead of the real site. Real browsers pass through invisibly — this is not a deployment bug.
 - **Cookies are `SameSite=None; Secure` in production** (frontend and backend are different origins) but `Lax` in local dev. See `backend/src/utils/cookies.js` for why.
 - **Concurrent deploys can corrupt Render's migration tracking** — avoid triggering a manual deploy while an auto-deploy from a just-pushed commit is still running.
+- **Outbound SMTP from Render is unreliable** — a real production incident: welcome emails were configured correctly (valid Gmail host/port/app-password) but every send hung until nodemailer's ~2min default timeout, and `student.service.js`/`teacher.service.js` were `await`-ing that send inside the request handler, so **adding a student took over 2 minutes**. Fixed by (a) never awaiting the email send in the request path (fire-and-forget with its own try/catch) and (b) switching delivery to Brevo's HTTPS API (§4) instead of SMTP sockets, which cloud PaaS egress handles far more reliably than raw SMTP.
 
 ---
 
