@@ -11,6 +11,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Icon } from "@/components/ui/icon";
 import { Table, THead, Th, Tr, Td, Pagination } from "@/components/ui/table";
 import { AddStudentModal } from "@/components/features/add-student-modal";
+import { BulkImportModal } from "@/components/features/bulk-import-modal";
 import { StudentEditModal } from "@/components/features/student-edit-modal";
 import { PermanentlyDeleteStudentModal } from "@/components/features/permanently-delete-student-modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -53,6 +54,7 @@ export default function StudentsDirectoryPage() {
   const [feeFilter, setFeeFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [addOpen, setAddOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Student | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
   const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<Student | null>(null);
@@ -90,10 +92,16 @@ export default function StudentsDirectoryPage() {
         title="Students Directory"
         description="Manage student records, enrollment status, and fee tracking."
         actions={
-          <Button onClick={() => setAddOpen(true)}>
-            <Icon name="plus" size={15} />
-            Add New Student
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setImportOpen(true)}>
+              <Icon name="upload" size={15} />
+              Import from Excel
+            </Button>
+            <Button onClick={() => setAddOpen(true)}>
+              <Icon name="plus" size={15} />
+              Add New Student
+            </Button>
+          </div>
         }
       />
 
@@ -251,6 +259,7 @@ export default function StudentsDirectoryPage() {
           showToast("Student enrolled", `${student.name} has been added to ${student.className}.`);
         }}
       />
+      <BulkImportModal open={importOpen} onClose={() => setImportOpen(false)} />
       <StudentEditModal
         student={editTarget}
         onClose={() => setEditTarget(null)}

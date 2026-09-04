@@ -132,6 +132,43 @@ function buildUrl(path: string, query?: RequestOptions["query"]) {
   return url.toString();
 }
 
+/** Shared by apiFetch and apiFetchMultipart below: unwraps the app's
+ * { success, data } / { success: false, error } envelope, and on a 401
+ * transparently refreshes the access token once before retrying — the one
+ * piece of logic both request shapes need identically. `retry(isRetry)`
+ * re-issues the original request (JSON or multipart) with `_isRetry: true`
+ * baked in, so a still-401 response after a successful refresh doesn't
+ * loop forever. */
+async function handleResponse<T>(res: Response, auth: boolean, isRetry: boolean, retry: (isRetry: true) => Promise<T>): Promise<T> {
+  // A 204 or an empty body has nothing to parse.
+  const text = await res.text();
+  const json = text ? JSON.parse(text) : { success: res.ok };
+
+  if (res.status === 401 && auth && !isRetry) {
+    const refreshed = await (refreshPromise ??= performRefresh().finally(() => {
+      refreshPromise = null;
+    }));
+    if (refreshed) {
+      return retry(true);
+    }
+    clearSession();
+    // A hard navigation (not router.push) is deliberate here: this is a
+    // plain module with no access to a Next.js router, and a full reload
+    // guarantees every component's in-memory state is wiped along with the
+    // expired session rather than just the URL changing underneath it.
+    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+      window.location.href = "/login";
+    }
+    throw new ApiError(401, "Your session has expired. Please log in again.");
+  }
+
+  if (!json.success) {
+    throw new ApiError(res.status, json.error?.message ?? "Something went wrong.", json.error?.details);
+  }
+
+  return json.data as T;
+}
+
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = "GET", body, query, auth = true, _isRetry = false } = options;
 
@@ -151,33 +188,28 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
-  // A 204 or an empty body has nothing to parse.
-  const text = await res.text();
-  const json = text ? JSON.parse(text) : { success: res.ok };
+  return handleResponse<T>(res, auth, _isRetry, () => apiFetch<T>(path, { ...options, _isRetry: true }));
+}
 
-  if (res.status === 401 && auth && !_isRetry) {
-    const refreshed = await (refreshPromise ??= performRefresh().finally(() => {
-      refreshPromise = null;
-    }));
-    if (refreshed) {
-      return apiFetch<T>(path, { ...options, _isRetry: true });
-    }
-    clearSession();
-    // A hard navigation (not router.push) is deliberate here: this is a
-    // plain module with no access to a Next.js router, and a full reload
-    // guarantees every component's in-memory state is wiped along with the
-    // expired session rather than just the URL changing underneath it.
-    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
-      window.location.href = "/login";
-    }
-    throw new ApiError(401, "Your session has expired. Please log in again.");
-  }
+/** Multipart-form-data variant of apiFetch, used only by the bulk-import
+ * file upload — everything else in this app sends plain JSON. Deliberately
+ * omits the Content-Type header so the browser sets the multipart boundary
+ * itself; setting it manually here would produce a malformed request the
+ * backend's multer middleware can't parse. */
+export async function apiFetchMultipart<T>(
+  path: string,
+  formData: FormData,
+  options: { auth?: boolean; _isRetry?: boolean } = {},
+): Promise<T> {
+  const { auth = true, _isRetry = false } = options;
 
-  if (!json.success) {
-    throw new ApiError(res.status, json.error?.message ?? "Something went wrong.", json.error?.details);
-  }
+  const res = await fetch(buildUrl(path), {
+    method: "POST",
+    credentials: "include",
+    body: formData,
+  });
 
-  return json.data as T;
+  return handleResponse<T>(res, auth, _isRetry, () => apiFetchMultipart<T>(path, formData, { ...options, _isRetry: true }));
 }
 
 export { API_BASE_URL };

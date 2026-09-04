@@ -319,4 +319,8 @@ module.exports = {
   archiveTeacher,
   serializeTeacher,
   getMyTeacherRecord,
+  // Exported so bulkImport.service.js can reuse the exact same
+  // find-or-create-by-name logic for the Teachers sheet's Subjects column,
+  // instead of duplicating it.
+  findOrCreateSubjectsByName,
 };

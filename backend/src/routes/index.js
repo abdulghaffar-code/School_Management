@@ -12,6 +12,7 @@ router.use("/class-sections", require("./classSections.routes"));
 router.use("/departments", require("./departments.routes"));
 router.use("/teachers", require("./teachers.routes"));
 router.use("/students", require("./students.routes"));
+router.use("/bulk-import", require("./bulkImport.routes"));
 router.use("/fees", require("./fees.routes"));
 router.use("/expenses", require("./expenses.routes"));
 router.use("/salaries", require("./salaries.routes"));
