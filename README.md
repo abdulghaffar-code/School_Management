@@ -79,9 +79,11 @@ Full reference with comments: `backend/.env.example`.
 | `SEED_SUPER_ADMIN_EMAIL` / `_PASSWORD` | `prisma/seed.js` | must be a syntactically valid email or the seed script's env validation rejects it |
 | `BREVO_API_KEY` | backend, `mailer.service.js` | welcome-email delivery — see §7's note on why this is an HTTP API, not SMTP |
 | `SMTP_FROM_EMAIL` / `SMTP_FROM_NAME` | backend, `mailer.service.js` | the "from" identity on outgoing emails (must be a **verified sender** in Brevo) — named `SMTP_*` for historical reasons, no SMTP involved anymore |
-| `NEXT_PUBLIC_API_URL` | frontend (build-time) | **must include `/api`** at the end, e.g. `https://school-management-backend-9fyx.onrender.com/api` |
+| `NEXT_PUBLIC_API_URL` | frontend (build-time) | **production: `/api` (relative, same-origin)** — see the proxy note below. Dev: `http://localhost:5000/api` |
 
 ⚠️ **`NEXT_PUBLIC_*` variables are baked into the Next.js build at build time.** Changing one in Vercel's dashboard does nothing until you trigger a new deployment (push a commit, or use Vercel's "Redeploy" button).
+
+**Why `/api` in production instead of the absolute Render URL?** The frontend `next.config.ts` rewrites every `/api/*` request to the backend (`BACKEND_ORIGIN`, defaulting to the Render URL). The browser therefore only ever talks to the frontend origin, which makes the auth cookies set by the backend **first-party** instead of third-party. iOS Safari blocks third-party cookies by default — with the old absolute URL, login "succeeded" but Safari dropped the session cookies, so the next request 401'd and the app hard-redirected back to `/login`. Same-origin proxying fixes that for all browsers and private browsing.
 
 ---
 
@@ -101,7 +103,10 @@ Full reference with comments: `backend/.env.example`.
 - Env vars are set in Vercel → project → **Settings → Environment Variables** — remember §4's warning about redeploying after changing `NEXT_PUBLIC_API_URL`
 
 ### After changing `CORS_ORIGIN` or `NEXT_PUBLIC_API_URL`
-Both sides must agree: Render's `CORS_ORIGIN` must list the exact Vercel URL, and Vercel's `NEXT_PUBLIC_API_URL` must point at the exact Render URL + `/api`. A mismatch shows up as either a browser CORS error or `Cannot POST /...` (missing `/api`) on login.
+Both sides must agree: Render's `CORS_ORIGIN` must list the exact Vercel URL, and Vercel's `NEXT_PUBLIC_API_URL` must be `/api` (production; the rewrite in `frontend/next.config.ts` forwards to the backend). A mismatch shows up as either a browser CORS error or `Cannot POST /...` (missing `/api`) on login.
+
+### API proxying (production)
+`frontend/next.config.ts` rewrites `/api/:path*` → `<BACKEND_ORIGIN>/api/:path*`, with `BACKEND_ORIGIN` defaulting to the Render URL. This makes the API same-origin so auth cookies are first-party (required on iOS Safari). You only need to set `BACKEND_ORIGIN` if the backend ever moves to a different URL.
 
 ---
 
@@ -174,7 +179,7 @@ Exact validation rules live in `backend/src/validators/student.validator.js` and
 ## 8. Known gotchas (learned the hard way)
 
 - **Vercel Security Checkpoint**: automated tools (`curl`, scripts) hitting the frontend from a datacenter IP can get a JS bot-challenge page instead of the real site. Real browsers pass through invisibly — this is not a deployment bug.
-- **Cookies are `SameSite=None; Secure` in production** (frontend and backend are different origins) but `Lax` in local dev. See `backend/src/utils/cookies.js` for why.
+- **Cookies are `SameSite=None; Secure` in production** but `Lax` in local dev — see `backend/src/utils/cookies.js`. Production no longer relies on cross-origin cookies: the frontend proxies `/api/*` to the backend (see §5), so the cookies are first-party and immune to iOS Safari's third-party-cookie blocking (which previously bounced iPhone users back to the login page after signing in).
 - **Concurrent deploys can corrupt Render's migration tracking** — avoid triggering a manual deploy while an auto-deploy from a just-pushed commit is still running.
 - **Outbound SMTP from Render is unreliable** — a real production incident: welcome emails were configured correctly (valid Gmail host/port/app-password) but every send hung until nodemailer's ~2min default timeout, and `student.service.js`/`teacher.service.js` were `await`-ing that send inside the request handler, so **adding a student took over 2 minutes**. Fixed by (a) never awaiting the email send in the request path (fire-and-forget with its own try/catch) and (b) switching delivery to Brevo's HTTPS API (§4) instead of SMTP sockets, which cloud PaaS egress handles far more reliably than raw SMTP.
 

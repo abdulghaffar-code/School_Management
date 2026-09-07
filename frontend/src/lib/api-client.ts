@@ -12,7 +12,14 @@
  * Authorization header and nothing token-shaped in localStorage.
  */
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
+// Production calls the same-origin `/api` path, which next.config.ts
+// rewrites to the real backend — this keeps the auth cookies first-party
+// (iOS Safari blocks the cross-origin third-party cookies the backend used
+// to set, which made login bounce straight back to the sign-in page).
+// Local dev keeps using the absolute localhost URL so it works without the
+// rewrite plumbing.
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "production" ? "/api" : "http://localhost:5000/api");
 
 const USER_KEY = "ewe.auth.user";
 
@@ -123,7 +130,12 @@ async function performRefresh(): Promise<boolean> {
 }
 
 function buildUrl(path: string, query?: RequestOptions["query"]) {
-  const url = new URL(`${API_BASE_URL}${path}`);
+  // `new URL` needs an absolute input; a relative API base (production's
+  // "/api") is resolved against the current origin.
+  const base = API_BASE_URL.startsWith("/")
+    ? `${typeof window !== "undefined" ? window.location.origin : ""}${API_BASE_URL}`
+    : API_BASE_URL;
+  const url = new URL(`${base}${path}`);
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) url.searchParams.set(key, String(value));

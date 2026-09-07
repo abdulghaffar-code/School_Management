@@ -32,7 +32,11 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
   // an instant local update; this is what makes *other* tabs/users see it
   // too, without anyone hitting refresh.
   useEffect(() => {
-    const socket = io(API_BASE_URL.replace(/\/api\/?$/, ""), {
+    // Same-origin proxy (production): API_BASE_URL is "/api", so the
+    // socket must connect to this origin and rely on next.config rewrites
+    // to forward /api/socket.io to the backend — io() with no origin
+    // defaults to the current location. Dev uses the absolute backend URL.
+    const socket = io(API_BASE_URL.startsWith("/") ? undefined : API_BASE_URL.replace(/\/api\/?$/, ""), {
       path: "/api/socket.io",
       withCredentials: true,
     });
