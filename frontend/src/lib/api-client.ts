@@ -26,12 +26,17 @@ const USER_KEY = "ewe.auth.user";
 export class ApiError extends Error {
   status: number;
   details?: Record<string, string[]>;
+  /** True when the failure was a network/server hiccup rather than a
+   * definitive rejection — session hydration must NOT treat this as a
+   * logged-out condition. */
+  transient: boolean;
 
-  constructor(status: number, message: string, details?: Record<string, string[]>) {
+  constructor(status: number, message: string, details?: Record<string, string[]>, transient = false) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.details = details;
+    this.transient = transient;
   }
 }
 
@@ -110,23 +115,43 @@ interface RequestOptions {
 let refreshPromise: Promise<boolean> | null = null;
 
 async function performRefresh(): Promise<boolean> {
+  let res: Response;
   try {
     // No body, no Authorization header — the httpOnly refreshToken cookie
     // (scoped to /api/auth) travels automatically because of
     // credentials: "include". If it's missing or expired the backend just
     // 401s and this returns false, same as before.
-    const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+    res = await fetch(`${API_BASE_URL}/auth/refresh`, {
       method: "POST",
       credentials: "include",
     });
-    const json = await res.json();
-    if (!res.ok || !json.success) return false;
-
-    storeUser(json.data.user);
-    return true;
   } catch {
-    return false;
+    // Network-level failure (dropped mobile connection, etc.) — the
+    // refresh token may still be perfectly valid. This is NOT a logged-out
+    // condition: throw so the caller keeps the session instead of bouncing
+    // to the login page over a flaky link.
+    throw new ApiError(0, "Network error while renewing your session. Please try again.", undefined, true);
   }
+
+  let json: { success?: boolean; data?: { user?: StoredUser } } = {};
+  try {
+    json = await res.json();
+  } catch {
+    // Non-JSON body (proxy hiccup, backend still booting) — same story as
+    // a network error: the token may be fine, the response just wasn't.
+  }
+
+  // A 401 from /auth/refresh is the ONE definitive "session is gone"
+  // signal (missing, expired, or revoked refresh token). Anything else —
+  // 5xx, empty/malformed body — is a server-side hiccup (e.g. Render's
+  // free tier cold-starting for 30-50s) and must NOT log the user out.
+  if (res.status === 401) return false;
+  if (!res.ok || !json.success || !json.data?.user) {
+    throw new ApiError(res.status, "Unable to renew your session. Please try again.", undefined, true);
+  }
+
+  storeUser(json.data.user);
+  return true;
 }
 
 function buildUrl(path: string, query?: RequestOptions["query"]) {
@@ -157,9 +182,19 @@ async function handleResponse<T>(res: Response, auth: boolean, isRetry: boolean,
   const json = text ? JSON.parse(text) : { success: res.ok };
 
   if (res.status === 401 && auth && !isRetry) {
-    const refreshed = await (refreshPromise ??= performRefresh().finally(() => {
-      refreshPromise = null;
-    }));
+    let refreshed: boolean;
+    try {
+      refreshed = await (refreshPromise ??= performRefresh().finally(() => {
+        refreshPromise = null;
+      }));
+    } catch {
+      // The refresh request itself failed (network drop, backend cold
+      // start...). The session may still be valid, so this is NOT a
+      // logout: surface a transient 401 to the caller without clearing
+      // the session or redirecting — the next request will try to refresh
+      // again and succeed once the connection recovers.
+      throw new ApiError(401, "Unable to renew your session. Please check your connection and try again.", undefined, true);
+    }
     if (refreshed) {
       return retry(true);
     }

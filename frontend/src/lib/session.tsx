@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { getStoredUser, clearSession, type StoredUser } from "./api-client";
+import { getStoredUser, clearSession, ApiError, type StoredUser } from "./api-client";
 import { fetchMe, logout as logoutRequest } from "./auth";
 import type { SessionUser } from "./types";
 
@@ -62,10 +62,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       try {
         const fresh = await fetchMe();
         if (!cancelled) setUserState(toSessionUser(fresh));
-      } catch {
+      } catch (err) {
         if (!cancelled) {
-          clearSession();
-          setUserState(null);
+          // Only a definitive session failure — a 401 that survived the
+          // token-refresh attempt — means "logged out". Transient
+          // failures (a dropped mobile connection, a 5xx, the backend
+          // still cold-starting on Render's free tier) keep the cached
+          // user instead of bouncing a perfectly valid session to the
+          // login page; the next successful /auth/me revalidates it.
+          if (err instanceof ApiError && err.status === 401 && !err.transient) {
+            clearSession();
+            setUserState(null);
+          }
         }
       } finally {
         if (!cancelled) setReady(true);
