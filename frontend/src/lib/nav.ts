@@ -62,6 +62,7 @@ const parentNav: NavItem[] = [
 const accountantNav: NavItem[] = [
   { label: "Dashboard", href: "/accountant/dashboard", icon: "grid" },
   { label: "Fee Collection", href: "/accountant/fee", icon: "wallet" },
+  { label: "Attendance", href: "/accountant/attendance", icon: "calendar-check" },
   { label: "Salary", href: "/accountant/salary", icon: "landmark" },
   { label: "Reports", href: "/accountant/reports", icon: "file-bar-chart" },
   { label: "Messages", href: "/accountant/messages", icon: "message-circle" },
