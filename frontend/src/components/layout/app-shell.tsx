@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { useAccess, canVisit } from "@/lib/access";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 import { Icon } from "../ui/icon";
@@ -13,6 +14,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, ready } = useSession();
+  const { data: access, isLoading: accessLoading, isError: accessError, refetch } = useAccess();
   const pathRole = getRoleFromPath(pathname);
 
   // Route guard: every page under this shell requires a real, logged-in
@@ -26,12 +28,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       router.replace("/login");
       return;
     }
-    if (pathRole && pathRole !== user.role) {
-      router.replace(roleHome[user.role] ?? "/login");
+    if (access && !canVisit(access, pathname)) {
+      const home = roleHome[user.role];
+      router.replace(home && canVisit(access, home) ? home : "/workspace");
     }
-  }, [ready, user, pathRole, router]);
+  }, [ready, user, access, pathname, router]);
 
-  if (!ready || !user || (pathRole && pathRole !== user.role)) {
+  if (accessError && user) return <div className="p-8">Unable to load your permissions. <button onClick={() => refetch()}>Retry</button></div>;
+
+  if (!ready || !user || accessLoading || !canVisit(access, pathname)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-surface">
         <Icon name="loader" size={24} className="animate-spin text-brand-500" />

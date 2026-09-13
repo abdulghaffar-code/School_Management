@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccess, can } from "@/lib/access";
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,8 @@ export function TeacherEditModal({
 }) {
   const { data: departments = [] } = useDepartments();
   const { data: roles = [] } = useRoles();
+  const { data: access } = useAccess();
+  const assignRole = can(access, "settings", "edit") && can(access, "settings.rolesAndPermissions", "edit");
   const updateTeacher = useUpdateTeacher();
   const [submitError, setSubmitError] = useState("");
 
@@ -68,9 +71,9 @@ export function TeacherEditModal({
           teacherContact: contact,
           teacherEmail: email,
           status,
-          roleId: roleId || undefined,
+          roleId: assignRole && roleId !== teacher.roleId ? roleId || undefined : undefined,
           subjects: subjects.split(",").map((s) => s.trim()).filter(Boolean),
-          salaryAmount: Number(salaryAmount) || 0,
+          salaryAmount: Number(salaryAmount) !== teacher.salaryAmount ? Number(salaryAmount) || 0 : undefined,
         },
       });
       onSave(updated);
@@ -130,7 +133,7 @@ export function TeacherEditModal({
           <Input value={subjects} onChange={(e) => setSubjects(e.target.value)} placeholder="e.g. Physics, Chemistry" />
         </Field>
         <Field label="Assigned Role" hint="Same roles as Settings, Role and Permissions.">
-          <Select value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+          <Select disabled={!assignRole} value={roleId} onChange={(e) => setRoleId(e.target.value)}>
             {roles.map((role) => (
               <option key={role.id} value={role.id}>
                 {role.name}

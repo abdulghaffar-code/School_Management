@@ -33,7 +33,7 @@ function WelcomeContent() {
       .then((user) => {
         if (cancelled) return;
         setUser(user);
-        router.replace(user.mustChangePassword ? "/change-password" : (roleHome[user.role] ?? "/login"));
+        router.replace(user.mustChangePassword ? "/change-password" : (roleHome[user.role] ?? "/workspace"));
       })
       .catch((err) => {
         if (cancelled) return;

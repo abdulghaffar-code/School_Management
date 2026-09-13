@@ -9,7 +9,9 @@ const list = asyncHandler(async (req, res) => {
 });
 
 const updateStatus = asyncHandler(async (req, res) => {
-  const user = await userService.updateUserStatus(req.params.id, req.body.status, req.user.id, req);
+  // The full req.user is passed (not just its id) so the service can apply
+  // its campus-scope and super-admin-protection checks.
+  const user = await userService.updateUserStatus(req.params.id, req.body.status, req.user, req);
   sendSuccess(res, 200, user);
 });
 

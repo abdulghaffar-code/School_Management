@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useAccess, can } from "@/lib/access";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Card } from "@/components/ui/card";
@@ -43,6 +44,7 @@ const STUDENT_STATUS_TONE: Record<Student["status"], "good" | "neutral" | "warni
 
 export default function StudentsDirectoryPage() {
   const campusId = useActiveCampusFilter();
+  const { data: access } = useAccess();
   const { user } = useSession();
   const isSuperAdmin = user?.role === "super_admin";
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("Active");
@@ -93,11 +95,11 @@ export default function StudentsDirectoryPage() {
         description="Manage student records, enrollment status, and fee tracking."
         actions={
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <Button variant="outline" disabled={!can(access, "students", "create") || !can(access, "students.classSections", "create") || !can(access, "students.academicStructure", "create")} onClick={() => setImportOpen(true)}>
               <Icon name="upload" size={15} />
               Import from Excel
             </Button>
-            <Button onClick={() => setAddOpen(true)}>
+            <Button disabled={!can(access, "students", "create")} onClick={() => setAddOpen(true)}>
               <Icon name="plus" size={15} />
               Add New Student
             </Button>
@@ -209,7 +211,7 @@ export default function StudentsDirectoryPage() {
                         <button
                           type="button"
                           aria-label={`Edit ${student.name}`}
-                          onClick={() => setEditTarget(student)}
+                          disabled={!can(access, "students", "edit")} onClick={() => setEditTarget(student)}
                           className="hover:text-brand-600"
                         >
                           <Icon name="pencil" size={16} />
@@ -218,7 +220,7 @@ export default function StudentsDirectoryPage() {
                           <button
                             type="button"
                             aria-label={`Delete ${student.name}`}
-                            onClick={() => setDeleteTarget(student)}
+                            disabled={!can(access, "students", "delete")} onClick={() => setDeleteTarget(student)}
                             className="hover:text-critical"
                           >
                             <Icon name="trash" size={16} />
@@ -228,7 +230,7 @@ export default function StudentsDirectoryPage() {
                             <button
                               type="button"
                               aria-label={`Permanently delete ${student.name}`}
-                              onClick={() => setPermanentDeleteTarget(student)}
+                              disabled={!can(access, "students", "delete")} onClick={() => setPermanentDeleteTarget(student)}
                               className="hover:text-critical"
                             >
                               <Icon name="trash" size={16} />

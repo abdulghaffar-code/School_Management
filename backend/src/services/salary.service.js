@@ -166,12 +166,16 @@ async function notifySalaryPaymentReceipt(updated, payAmount, method, actorUserI
   }
 }
 
-async function paySalary(recordId, { amount, method }, actorUserId, req) {
+async function paySalary(recordId, { amount, method }, actorUserId, req, campusScope) {
   // The transaction returns payAmount alongside the record — it's computed
   // (and clamped/validated) inside the callback, from `record.payments`
   // read at that point, and wasn't otherwise available afterward for the
   // audit log / notification below.
   const { record: updated, payAmount } = await prisma.$transaction(async (tx) => {
+    const target = await tx.teacherSalaryRecord.findUnique({ where: { id: recordId }, select: { campusId: true } });
+    if (target && campusScope && target.campusId !== campusScope) {
+      throw AppError.notFound("Salary record not found.");
+    }
     const record = await tx.teacherSalaryRecord.findUnique({ where: { id: recordId }, include: { payments: true } });
     if (!record) throw AppError.notFound("Salary record not found.");
     if (record.status === "PAID") throw AppError.conflict("This salary record has already been paid.");

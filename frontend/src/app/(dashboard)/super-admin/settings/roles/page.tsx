@@ -1,6 +1,8 @@
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
+import { RoleDetails } from "@/components/features/role-details";
+import { useAccess, can } from "@/lib/access";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/app-shell";
 import { SettingsTabs } from "@/components/features/settings-tabs";
@@ -32,36 +34,28 @@ function groupPermissions(permissions: RolePermission[]) {
 }
 
 export default function RolePermissionsPage() {
-  const { data: fetchedRoles = [], isLoading } = useRoles();
+  const { data: fetchedRoles = [], isLoading, isError, refetch } = useRoles();
+  const { data: access } = useAccess();
+  const canEdit = can(access, "settings", "edit") && can(access, "settings.rolesAndPermissions", "edit");
+  const [drafts, setDrafts] = useState<Record<string, Role>>({});
+  const dirtyCount = Object.keys(drafts).length;
   const updatePermissions = useUpdateRolePermissions();
-  const [roles, setRoles] = useState<Role[]>([]);
+  const roles = fetchedRoles.map((role) => drafts[role.id] ?? role);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { toast, showToast, dismiss } = useToast();
 
-  // Seed local editable state once the real roles arrive — a plain
-  // assignment (not a merge) each time the query refetches, so a save
-  // elsewhere in the app is reflected here on next load.
-  useEffect(() => {
-    if (fetchedRoles.length > 0) setRoles(fetchedRoles);
-  }, [fetchedRoles]);
-
   const togglePermission = (roleId: string, moduleId: string, field: "view" | "create" | "edit" | "delete") => {
-    setRoles((prev) =>
-      prev.map((role) =>
-        role.id !== roleId
-          ? role
-          : {
-              ...role,
-              permissions: role.permissions.map((perm) =>
-                perm.module !== moduleId || perm.locked ? perm : { ...perm, [field]: !perm[field] },
-              ),
-            },
-      ),
-    );
+    const role = roles.find((r) => r.id === roleId);
+    if (!role || saving || !canEdit || role.isCrossCampus) return;
+    setDrafts((prev) => ({ ...prev, [roleId]: { ...role, permissions: role.permissions.map((perm) => perm.module !== moduleId || perm.locked ? perm : { ...perm, [field]: !perm[field] }) } }));
   };
-
-  const discardChanges = () => setRoles(fetchedRoles);
+  const discardChanges = () => { setDrafts({}); refetch(); };
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => { if (dirtyCount) { event.preventDefault(); event.returnValue = ""; } };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirtyCount]);
 
   const saveAll = async () => {
     setSaving(true);
@@ -74,12 +68,15 @@ export default function RolePermissionsPage() {
         const original = fetchedRoles.find((r) => r.id === role.id);
         return original && JSON.stringify(original.permissions) !== JSON.stringify(role.permissions);
       });
-      for (const role of changed) {
-        await updatePermissions.mutateAsync({ roleId: role.id, permissions: role.permissions });
-      }
+      if (!changed.length) { setDrafts({}); return; }
+      await updatePermissions.mutateAsync(changed.map((role) => ({ ...role, permissions: role.permissions.filter((permission) => {
+        const previous = fetchedRoles.find((r) => r.id === role.id)?.permissions.find((p) => p.module === permission.module);
+        return !permission.locked && JSON.stringify(previous) !== JSON.stringify(permission);
+      }) })));
+      setDrafts({});
       showToast("Permissions saved", "Role permissions have been updated across the institution.");
     } catch (err) {
-      showToast("Something went wrong", err instanceof ApiError ? err.message : "Please try again.", "critical");
+      showToast("Something went wrong", `No roles were saved. ${err instanceof ApiError ? err.message : "Please try again."}`, "critical");
     } finally {
       setSaving(false);
     }
@@ -93,12 +90,12 @@ export default function RolePermissionsPage() {
         title="Role and Feature Assignment Hub"
         description="Define access control and grant feature permissions for administrative and academic roles across the institution."
         actions={
-          <Link href="/super-admin/settings/roles/new">
+          can(access, "settings", "create") && can(access, "settings.rolesAndPermissions", "create") ? <Link href="/super-admin/settings/roles/new">
             <Button>
               <Icon name="user-plus" size={15} />
               Assign New Role
             </Button>
-          </Link>
+          </Link> : undefined
         }
       />
 
@@ -115,7 +112,7 @@ export default function RolePermissionsPage() {
 
       <Card>
         <p className="border-b border-border px-6 py-4 text-xs font-semibold uppercase tracking-wide text-muted">Roles</p>
-        {isLoading ? (
+        {isError ? <div className="p-6 text-critical">Unable to load roles. <Button variant="outline" onClick={() => refetch()}>Retry</Button></div> : isLoading ? (
           <p className="px-6 py-14 text-center text-sm text-muted">Loading roles...</p>
         ) : (
           <div className="divide-y divide-border">
@@ -140,9 +137,11 @@ export default function RolePermissionsPage() {
 
                 {expanded === role.id && (
                   <div className="px-6 pb-6">
+                    <RoleDetails role={role} roles={fetchedRoles} disabled={saving || !!drafts[role.id]} />
+                    {!!drafts[role.id] && <p className="mb-3 text-sm text-info">Unsaved permissions. Save or discard before editing role details.</p>}
                     {role.permissions.length === 0 ? (
                       <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
-                        This is a cross-campus role — it always has full access to every module, so there is nothing to configure here.
+                        {role.isCrossCampus ? "This role has full access to every module." : "No permission rows are configured for this role. It has no module access."}
                       </p>
                     ) : (
                       <Table>
@@ -173,11 +172,12 @@ export default function RolePermissionsPage() {
                                       {note && <span className="mt-2 block text-xs italic text-muted">{note}</span>}
                                     </Td>
                                     {(["view", "create", "edit", "delete"] as const).map((field) => (
-                                      <Td key={field} className="text-center align-top pt-4">
+                                      <Td key={field} className="[&_label>span:last-child]:sr-only text-center align-top pt-4">
                                         <Toggle
                                           checked={perm[field]}
+                                          label={`${perm.label}: ${field}`}
                                           onChange={() => togglePermission(role.id, perm.module, field)}
-                                          disabled={perm.locked}
+                                          disabled={saving || !canEdit || perm.locked || role.isCrossCampus || (perm.supportedActions && !perm.supportedActions.includes(field))}
                                         />
                                       </Td>
                                     ))}
@@ -189,13 +189,15 @@ export default function RolePermissionsPage() {
                                           {child.label}
                                           {child.locked && <Icon name="lock" size={12} className="text-slate-400" />}
                                         </span>
+                                        <span className="block text-xs text-muted">{Object.entries(child.dependencies ?? {}).map(([action, dep]) => `${action} also requires ${role.permissions.find((p) => p.module === dep.moduleKey)?.label ?? dep.moduleKey}: ${dep.action}`).join("; ")}</span>
                                       </Td>
                                       {(["view", "create", "edit", "delete"] as const).map((field) => (
-                                        <Td key={field} className="text-center align-top py-3">
+                                        <Td key={field} className="[&_label>span:last-child]:sr-only text-center align-top py-3">
                                           <Toggle
                                             checked={child[field]}
+                                            label={`${child.label}: ${field}`}
                                             onChange={() => togglePermission(role.id, child.module, field)}
-                                            disabled={child.locked}
+                                            disabled={saving || !canEdit || child.locked || role.isCrossCampus || (child.supportedActions && !child.supportedActions.includes(field))}
                                           />
                                         </Td>
                                       ))}
@@ -219,7 +221,7 @@ export default function RolePermissionsPage() {
           <Button variant="outline" onClick={discardChanges} disabled={saving}>
             Discard Changes
           </Button>
-          <Button onClick={saveAll} disabled={saving}>
+          <Button onClick={saveAll} disabled={saving || !canEdit || !dirtyCount || isError}>
             <Icon name="save" size={15} />
             {saving ? "Saving..." : "Save Role Permissions"}
           </Button>

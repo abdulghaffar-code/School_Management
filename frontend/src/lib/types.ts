@@ -7,6 +7,11 @@ export type RoleId =
   | string;
 
 export interface Role {
+  shortCode: string;
+  departmentId?: string | null;
+  reportsToRoleId?: string | null;
+  isCrossCampus?: boolean;
+  permissionsVersion: number;
   id: RoleId;
   name: string;
   description: string;
@@ -16,6 +21,8 @@ export interface Role {
 }
 
 export interface RolePermission {
+  supportedActions?: ("view" | "create" | "edit" | "delete")[];
+  dependencies?: Partial<Record<"view" | "create" | "edit" | "delete", { moduleKey: string; action: "view" | "create" | "edit" | "delete" }>>;
   module: string;
   label: string;
   description: string;

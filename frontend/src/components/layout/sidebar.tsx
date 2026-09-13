@@ -1,10 +1,11 @@
 "use client";
 
+import { useAccess, canVisit } from "@/lib/access";
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Icon, type IconName } from "../ui/icon";
-import { getNavForRole, getRoleFromPath } from "@/lib/nav";
+import { getNavForRole, sharedStaffNav } from "@/lib/nav";
 import { useSession } from "@/lib/session";
 import { RegistrationChooserModal } from "@/components/features/registration-chooser-modal";
 import { AddStudentModal } from "@/components/features/add-student-modal";
@@ -24,9 +25,12 @@ export function Sidebar({
   const [chooserOpen, setChooserOpen] = useState(false);
   const [registering, setRegistering] = useState<"staff" | "student" | null>(null);
   const { toast, showToast, dismiss } = useToast();
+  const { data: access } = useAccess();
   if (!user) return null;
-  const effectiveRole = getRoleFromPath(pathname) ?? user.role;
-  const items = getNavForRole(effectiveRole);
+  const ownItems = getNavForRole(user.role);
+  const extraItems = ["student", "parent", "super_admin"].includes(user.role) ? [] : sharedStaffNav;
+  const items = [...ownItems, ...extraItems].filter((item, index, all) => canVisit(access, item.href) && all.findIndex((other) => other.href === item.href) === index);
+  if (!ownItems.length) items.unshift({label: "Workspace", href: "/workspace", icon: "grid"});
 
   const handleLogout = async () => {
     onNavigate?.();
@@ -73,7 +77,7 @@ export function Sidebar({
       </nav>
 
       <div className="space-y-4 px-4 pb-6">
-        {effectiveRole === "super_admin" && (
+        {user.role === "super_admin" && (
           <button
             type="button"
             onClick={() => setChooserOpen(true)}
@@ -84,7 +88,7 @@ export function Sidebar({
           </button>
         )}
         <div className="space-y-1 border-t border-white/10 pt-4">
-          {effectiveRole === "super_admin" && (
+          {canVisit(access, "/super-admin/settings/roles") && (
             <Link
               href="/super-admin/settings/roles"
               className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-white/70 hover:bg-white/5 hover:text-white"
@@ -110,7 +114,7 @@ export function Sidebar({
         their internal useCampuses()/etc. queries firing (and 403ing) on
         every single page load for a teacher/student/parent/accountant,
         since a mounted component's hooks run regardless of its `open` prop. */}
-    {effectiveRole === "super_admin" && (
+    {user.role === "super_admin" && (
       <>
         <RegistrationChooserModal
           open={chooserOpen}

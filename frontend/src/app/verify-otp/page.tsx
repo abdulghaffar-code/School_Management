@@ -14,7 +14,10 @@ function VerifyOtpForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const email = searchParams.get("email") ?? "";
-  const devOtp = searchParams.get("devOtp");
+  // Only ever present in non-production builds (the backend omits devOtp
+  // from /auth/recover in production), so this dev banner vanishes in
+  // production along with the query param itself.
+  const devOtp = process.env.NODE_ENV !== "production" ? searchParams.get("devOtp") : null;
 
   const [digits, setDigits] = useState<string[]>(Array(OTP_LENGTH).fill(""));
   const [seconds, setSeconds] = useState(RESEND_SECONDS);

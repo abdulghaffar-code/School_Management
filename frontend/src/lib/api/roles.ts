@@ -17,6 +17,8 @@ export interface PermissionModule {
   /** Null for a top-level module; set to the parent's key for a nested
    * sub-feature (see RolePermission.parentModuleKey in ../types). */
   parentModuleKey: string | null;
+  supportedActions?: RolePermission["supportedActions"];
+  dependencies?: RolePermission["dependencies"];
 }
 
 /** The real permission-module catalog — backs the "Assign New Role"
@@ -45,15 +47,10 @@ export function useCreateRole() {
 export function useUpdateRolePermissions() {
   const queryClient = useQueryClient();
   return useMutation({
-    // Locked rows are dropped before sending — the backend rejects the
-    // whole request if a locked module's row is present at all (that's
-    // what makes "locked" a real, server-enforced guarantee rather than a
-    // UI-only hint), so a locked permission never needs to round-trip.
-    mutationFn: ({ roleId, permissions }: { roleId: string; permissions: RolePermission[] }) =>
-      apiFetch<Role>(`/roles/${roleId}`, {
-        method: "PATCH",
-        body: { permissions: permissions.filter((p) => !p.locked).map((p) => ({ moduleKey: p.module, view: p.view, create: p.create, edit: p.edit, delete: p.delete })) },
-      }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["roles"] }),
+    mutationFn: (roles: Role[]) => apiFetch<Role[]>("/roles/permissions/batch", {
+      method: "PATCH",
+      body: { roles: roles.map((role) => ({ roleId: role.id, expectedVersion: role.permissionsVersion, permissions: role.permissions.filter((p) => !p.locked).map((p) => ({ moduleKey: p.module, view: p.view, create: p.create, edit: p.edit, delete: p.delete })) })) },
+    }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["roles"] }); queryClient.invalidateQueries({ queryKey: ["access"] }); },
   });
 }

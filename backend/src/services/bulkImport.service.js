@@ -315,7 +315,7 @@ async function findOrCreateDepartmentByName(departmentName) {
  * log, and non-blocking welcome-email firing are all inherited for free —
  * zero duplicated business logic.
  */
-async function importStudentsFromWorkbook(buffer, actorUserId, req) {
+async function importStudentsFromWorkbook(buffer, actorUserId, req, campusScope) {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer);
   const worksheet = workbook.getWorksheet("Students");
@@ -344,6 +344,12 @@ async function importStudentsFromWorkbook(buffer, actorUserId, req) {
 
     try {
       const campus = await resolveCampusByName(data.campusName);
+      // A campus-scoped admin may only import into their own campus — the
+      // row fails individually (partial-success contract) without leaking
+      // whether the named campus exists.
+      if (campusScope && campus.id !== campusScope) {
+        throw AppError.badRequest("Campus not in your scope.");
+      }
       const grade = await findOrCreateGradeByName(data.gradeName);
       const classSection = await findOrCreateClassSectionByName({
         gradeId: grade.id,
@@ -395,7 +401,7 @@ async function importStudentsFromWorkbook(buffer, actorUserId, req) {
 /** Same partial-success, reuse-the-real-create-function shape as
  * importStudentsFromWorkbook above — see that function's doc comment for
  * the full rationale. */
-async function importTeachersFromWorkbook(buffer, actorUserId, req) {
+async function importTeachersFromWorkbook(buffer, actorUserId, req, campusScope) {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer);
   const worksheet = workbook.getWorksheet("Teachers");
@@ -425,6 +431,9 @@ async function importTeachersFromWorkbook(buffer, actorUserId, req) {
 
     try {
       const campus = await resolveCampusByName(data.campusName);
+      if (campusScope && campus.id !== campusScope) {
+        throw AppError.badRequest("Campus not in your scope.");
+      }
       const department = await findOrCreateDepartmentByName(data.departmentName);
 
       const { teacher } = await teacherService.createTeacher(

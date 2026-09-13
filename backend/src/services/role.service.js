@@ -2,6 +2,9 @@ const { prisma } = require("../config/prisma");
 const { AppError } = require("../utils/appError");
 const { invalidateRoleCache } = require("./permission.service");
 const { writeAuditLog } = require("./audit.service");
+const { permissionCapabilities } = require("../constants/permissionCapabilities");
+const { roleHasPermission } = require("./permission.service");
+const { publishDataChanged } = require("../realtime/bus");
 
 function serializeRole(role) {
   return {
@@ -14,6 +17,7 @@ function serializeRole(role) {
     departmentId: role.departmentId,
     reportsToRoleId: role.reportsToRoleId,
     userCount: role._count?.users ?? 0,
+    permissionsVersion: role.permissionsVersion,
     permissions: role.permissions.map((p) => ({
       module: p.moduleKey,
       label: p.module.label,
@@ -24,6 +28,7 @@ function serializeRole(role) {
       edit: p.edit,
       delete: p.delete,
       locked: p.locked,
+      ...permissionCapabilities(p.moduleKey),
     })),
   };
 }
@@ -51,10 +56,35 @@ async function getRoleById(id) {
  * backend actually checks. */
 async function listPermissionModules() {
   const modules = await prisma.permissionModule.findMany({ orderBy: { key: "asc" } });
-  return modules.map((m) => ({ key: m.key, label: m.label, description: m.description, parentModuleKey: m.parentModuleKey }));
+  return modules.map((m) => ({ key: m.key, label: m.label, description: m.description, parentModuleKey: m.parentModuleKey, ...permissionCapabilities(m.key) }));
+}
+
+async function validateRoleInput(input, req, id) {
+  if (input.reportsToRoleId) {
+    const seen = new Set(id ? [id] : []);
+    let next = input.reportsToRoleId;
+    while (next) {
+      if (seen.has(next)) throw AppError.badRequest("Reporting hierarchy cannot contain a cycle.");
+      seen.add(next);
+      const parent = await prisma.role.findUnique({ where: { id: next } });
+      if (!parent) throw AppError.badRequest("Reporting role does not exist.");
+      next = parent.reportsToRoleId;
+    }
+  }
+  const seen = new Set();
+  const validModules = input.permissions?.length ? new Set((await prisma.permissionModule.findMany({ select: { key: true } })).map((module) => module.key)) : new Set();
+  for (const row of input.permissions || []) {
+    if (seen.has(row.moduleKey)) throw AppError.badRequest("Duplicate permission module.");
+    seen.add(row.moduleKey);
+    if (!validModules.has(row.moduleKey)) throw AppError.badRequest("Unknown permission module.");
+    for (const action of ["view", "create", "edit", "delete"]) {
+      if (row[action] && !req.user.role.isCrossCampus && !await roleHasPermission(req.user.role, row.moduleKey, action)) throw AppError.forbidden("You cannot grant permissions beyond your own.");
+    }
+  }
 }
 
 async function createRole(input, actorUserId, req) {
+  await validateRoleInput(input, req);
   const modules = await prisma.permissionModule.findMany();
   const validModuleKeys = new Set(modules.map((m) => m.key));
   for (const row of input.permissions) {
@@ -94,6 +124,8 @@ async function createRole(input, actorUserId, req) {
 async function updateRole(id, input, actorUserId, req) {
   const existing = await prisma.role.findUnique({ where: { id }, include: roleInclude });
   if (!existing) throw AppError.notFound("Role not found.");
+  if (existing.isCrossCampus) throw AppError.forbidden("The Super Admin role cannot be changed.");
+  await validateRoleInput(input, req, id);
 
   if (input.permissions) {
     const existingByModule = new Map(existing.permissions.map((p) => [p.moduleKey, p]));
@@ -109,16 +141,17 @@ async function updateRole(id, input, actorUserId, req) {
   }
 
   await prisma.$transaction(async (tx) => {
-    await tx.role.update({
-      where: { id },
+    const result = await tx.role.updateMany({
+      where: { id, ...(input.expectedVersion !== undefined ? { permissionsVersion: input.expectedVersion } : {}) },
       data: {
         name: input.name,
         description: input.description,
         departmentId: input.departmentId,
         reportsToRoleId: input.reportsToRoleId,
-        ...(input.permissions ? { permissionsVersion: { increment: 1 } } : {}),
+        permissionsVersion: { increment: 1 },
       },
     });
+    if (!result.count) throw AppError.conflict("This role changed in another session. Reload it before saving.");
 
     if (input.permissions) {
       for (const row of input.permissions) {
@@ -132,6 +165,7 @@ async function updateRole(id, input, actorUserId, req) {
   });
 
   invalidateRoleCache(id);
+  publishDataChanged("Role", "update");
   await writeAuditLog({ actorUserId, action: "UPDATE_ROLE", entityType: "Role", entityId: id, beforeData: serializeRole(existing), afterData: input, req });
 
   return getRoleById(id);
@@ -148,4 +182,33 @@ async function deleteRole(id, actorUserId, req) {
   await writeAuditLog({ actorUserId, action: "DELETE_ROLE", entityType: "Role", entityId: id, req });
 }
 
-module.exports = { listRoles, getRoleById, createRole, updateRole, deleteRole, listPermissionModules, serializeRole };
+async function updatePermissionsBatch(input, actorUserId, req) {
+  const ids = input.roles.map((r) => r.roleId);
+  if (new Set(ids).size !== ids.length) throw AppError.badRequest("Duplicate role in save request.");
+  for (const row of input.roles) await validateRoleInput(row, req);
+  const result = await prisma.$transaction(async (tx) => {
+    const updated = [];
+    for (const row of input.roles) {
+      const existing = await tx.role.findUnique({ where: { id: row.roleId }, include: roleInclude });
+      if (!existing) throw AppError.notFound("Role no longer exists. Reload roles.");
+      if (existing.isCrossCampus) throw AppError.forbidden("Super Admin permissions cannot be changed.");
+      if (row.permissions.some((p) => existing.permissions.some((old) => old.moduleKey === p.moduleKey && old.locked))) throw AppError.forbidden("Locked permissions cannot be changed.");
+      const changed = await tx.role.updateMany({ where: { id: row.roleId, permissionsVersion: row.expectedVersion }, data: { permissionsVersion: { increment: 1 } } });
+      if (!changed.count) throw AppError.conflict(`${existing.name} changed in another session. Discard and reload before saving. No roles were saved.`);
+      for (const permission of row.permissions) {
+        const { moduleKey, ...values } = permission;
+        await tx.rolePermission.upsert({ where: { roleId_moduleKey: { roleId: row.roleId, moduleKey } }, create: { roleId: row.roleId, moduleKey, ...values }, update: values });
+      }
+      await tx.auditLog.create({ data: { actorUserId, action: "UPDATE_ROLE", entityType: "Role", entityId: row.roleId, beforeData: serializeRole(existing), afterData: row, ipAddress: req.ip ?? null, userAgent: req.get?.("user-agent") ?? null } });
+      updated.push(serializeRole(await tx.role.findUnique({ where: { id: row.roleId }, include: roleInclude })));
+    }
+    return updated;
+  }, { timeout: 30000 });
+  ids.forEach(invalidateRoleCache);
+  // Prisma's write notifications can precede a transaction commit. Notify
+  // once more after commit so other sessions read the new permission version.
+  publishDataChanged("Role", "updateMany");
+  return result;
+}
+
+module.exports = { listRoles, getRoleById, createRole, updateRole, deleteRole, listPermissionModules, serializeRole, updatePermissionsBatch };

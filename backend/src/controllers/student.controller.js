@@ -10,7 +10,7 @@ const list = asyncHandler(async (req, res) => {
 });
 
 const getOne = asyncHandler(async (req, res) => {
-  const student = await studentService.getStudentById(req.params.id);
+  const student = await studentService.getStudentById(req.params.id, req.campusScope);
   sendSuccess(res, 200, student);
 });
 
@@ -20,22 +20,22 @@ const create = asyncHandler(async (req, res) => {
 });
 
 const update = asyncHandler(async (req, res) => {
-  const student = await studentService.updateStudent(req.params.id, req.body, req.user.id, req);
+  const student = await studentService.updateStudent(req.params.id, req.body, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, student);
 });
 
 const archive = asyncHandler(async (req, res) => {
-  const student = await studentService.archiveStudent(req.params.id, req.body, req.user.id, req);
+  const student = await studentService.archiveStudent(req.params.id, req.body, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, student);
 });
 
 const migrate = asyncHandler(async (req, res) => {
-  const students = await studentService.migrateStudents(req.body.studentIds, req.body.targetClassSectionId, req.user.id, req);
+  const students = await studentService.migrateStudents(req.body.studentIds, req.body.targetClassSectionId, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, students);
 });
 
 const migrateBatch = asyncHandler(async (req, res) => {
-  const summary = await studentService.migrateStudentsBatch(req.body.groups, req.user.id, req);
+  const summary = await studentService.migrateStudentsBatch(req.body.groups, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, summary);
 });
 
@@ -45,32 +45,32 @@ const transferCampus = asyncHandler(async (req, res) => {
 });
 
 const deletionSummary = asyncHandler(async (req, res) => {
-  const summary = await studentService.getDeletionSummary(req.params.id, req.user);
+  const summary = await studentService.getDeletionSummary(req.params.id, req.user, req.campusScope);
   sendSuccess(res, 200, summary);
 });
 
 const permanentlyDelete = asyncHandler(async (req, res) => {
-  await studentService.permanentlyDeleteStudent(req.params.id, req.user, req);
+  await studentService.permanentlyDeleteStudent(req.params.id, req.user, req, req.campusScope);
   sendSuccess(res, 200, { deleted: true });
 });
 
 const effectiveFee = asyncHandler(async (req, res) => {
-  const fee = await studentService.getEffectiveFee(req.params.id);
+  const fee = await studentService.getEffectiveFee(req.params.id, req.campusScope);
   sendSuccess(res, 200, fee);
 });
 
 const setFeeOverride = asyncHandler(async (req, res) => {
-  const fee = await studentService.setFeeOverride(req.params.id, req.body, req.user.id, req);
+  const fee = await studentService.setFeeOverride(req.params.id, req.body, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, fee);
 });
 
 const attendanceSummary = asyncHandler(async (req, res) => {
-  const summary = await attendanceService.getStudentAttendanceSummary(req.params.id, 6, req.query.monthsAgo);
+  const summary = await attendanceService.getStudentAttendanceSummary(req.params.id, 6, req.query.monthsAgo, req.campusScope);
   sendSuccess(res, 200, summary);
 });
 
 const feeHistory = asyncHandler(async (req, res) => {
-  const history = await feeService.getStudentFeeHistory(req.params.id);
+  const history = await feeService.getStudentFeeHistory(req.params.id, undefined, req.campusScope);
   sendSuccess(res, 200, history);
 });
 

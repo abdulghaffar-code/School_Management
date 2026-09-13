@@ -103,3 +103,15 @@ export function getRoleFromPath(pathname: string): RoleId | null {
 export function getPathPrefixForRole(role: RoleId): string {
   return rolePathPrefixes.find(([, r]) => r === role)?.[0] ?? "/super-admin";
 }
+
+/** Shared staff destinations; access.ts decides which ones the caller may open. */
+export const sharedStaffNav: NavItem[] = [
+  ...superAdminNav,
+  { label: "Periods and Schedules", href: "/super-admin/settings/period", icon: "clock" },
+  { label: "Subjects and Fees", href: "/super-admin/settings/subjects-fee", icon: "layers" },
+  { label: "Class Promotion", href: "/super-admin/settings/class-migration", icon: "layers" },
+  { label: "Departments", href: "/super-admin/settings/departments", icon: "building" },
+  { label: "Holidays", href: "/super-admin/settings/holidays", icon: "calendar-check" },
+  { label: "Broadcast Messages", href: "/super-admin/settings/messaging", icon: "message-circle" },
+  { label: "Roles and Permissions", href: "/super-admin/settings/roles", icon: "settings" },
+];

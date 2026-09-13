@@ -1,7 +1,7 @@
 const { prisma } = require("../config/prisma");
 const { AppError } = require("../utils/appError");
 const { toPrismaPage, buildMeta } = require("../utils/pagination");
-const { resolveCampusFilter } = require("../utils/campusFilter");
+const { resolveCampusFilter, assertInCampusScope } = require("../utils/campusFilter");
 const { writeAuditLog } = require("./audit.service");
 
 function serializeExpense(expense) {
@@ -58,9 +58,12 @@ async function createExpense(input, actorUserId, req) {
 
 /** Never hard-deletes (PROJECT_RULES.md §11) — creates a linked reversal
  * record instead, mirroring the fee-transaction reversal pattern. */
-async function reverseExpense(id, actorUserId, req) {
+async function reverseExpense(id, actorUserId, req, campusScope) {
   const original = await prisma.expense.findUnique({ where: { id }, include: { reversedBy: true } });
   if (!original) throw AppError.notFound("Expense not found.");
+  // A campus-scoped accountant must not be able to reverse another
+  // campus's expense by id.
+  assertInCampusScope(original, campusScope, "Expense");
   if (original.reversedBy) throw AppError.conflict("This expense has already been reversed.");
 
   const reversal = await prisma.expense.create({

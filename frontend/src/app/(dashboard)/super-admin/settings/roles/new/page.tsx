@@ -42,7 +42,7 @@ export default function NewRoleAssignmentPage() {
   const router = useRouter();
   const { data: departments = [] } = useDepartments();
   const { data: existingRoles = [] } = useRoles();
-  const { data: modules = [], isLoading: modulesLoading } = usePermissionModules();
+  const { data: modules = [], isLoading: modulesLoading, isError: modulesError } = usePermissionModules();
   const createRole = useCreateRole();
   const { toast, showToast, dismiss } = useToast();
 
@@ -160,7 +160,7 @@ export default function NewRoleAssignmentPage() {
                     ))}
                   </Select>
                 </Field>
-                <Field label="Reports To, Role Hierarchy" hint="Optional — determines escalation paths.">
+                <Field label="Reports To" hint="Optional reporting reference; does not grant permissions or route approvals.">
                   <Select value={reportsToRoleId} onChange={(e) => setReportsToRoleId(e.target.value)}>
                     <option value="">No reporting role</option>
                     {existingRoles.map((r) => (
@@ -179,7 +179,7 @@ export default function NewRoleAssignmentPage() {
                   <p className="text-sm text-muted">Select which modules this role can view, create, edit, or delete.</p>
                   <Badge>Security Matrix</Badge>
                 </div>
-                {modulesLoading ? (
+                {modulesError ? <p className="text-critical">Unable to load permissions. Reload this page to try again.</p> : modulesLoading ? (
                   <p className="py-8 text-center text-sm text-muted">Loading permission modules...</p>
                 ) : (
                   <div className="overflow-hidden rounded-lg border border-border">
@@ -211,6 +211,8 @@ export default function NewRoleAssignmentPage() {
                                     <td key={field} className="px-4 py-3 text-center">
                                       <input
                                         type="checkbox"
+                                        disabled={m.supportedActions && !m.supportedActions.includes(field)}
+                                        aria-label={`${m.label}: ${field}`}
                                         checked={permissions[m.key]?.[field] ?? false}
                                         onChange={() => togglePermission(m.key, field)}
                                         className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
@@ -221,12 +223,14 @@ export default function NewRoleAssignmentPage() {
                                 {children.map((child) => (
                                   <tr key={child.key} className="border-t border-border bg-slate-50/50 align-top">
                                     <td className="py-2.5 pl-8 pr-4">
-                                      <span className="text-sm font-medium text-navy-900">{child.label}</span>
+                                      <span className="text-sm font-medium text-navy-900">{child.label}</span><span className="block text-xs text-muted">{Object.entries(child.dependencies ?? {}).map(([action, dep]) => `${action} also requires ${modules.find((m) => m.key === dep.moduleKey)?.label ?? dep.moduleKey}: ${dep.action}`).join("; ")}</span>
                                     </td>
                                     {(["view", "create", "edit", "delete"] as const).map((field) => (
                                       <td key={field} className="px-4 py-2.5 text-center">
                                         <input
                                           type="checkbox"
+                                          disabled={child.supportedActions && !child.supportedActions.includes(field)}
+                                          aria-label={`${child.label}: ${field}`}
                                           checked={permissions[child.key]?.[field] ?? false}
                                           onChange={() => togglePermission(child.key, field)}
                                           className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
@@ -272,12 +276,12 @@ export default function NewRoleAssignmentPage() {
               Back
             </Button>
             {step < steps.length - 1 ? (
-              <Button onClick={next} disabled={step === 0 && !step0Valid}>
+              <Button onClick={next} disabled={(step === 0 && !step0Valid) || (step === 2 && (modulesLoading || modulesError || !modules.length))}>
                 Next Step
                 <Icon name="arrow-right" size={15} />
               </Button>
             ) : (
-              <Button onClick={deploy} disabled={createRole.isPending}>
+              <Button onClick={deploy} disabled={createRole.isPending || modulesLoading || modulesError || !modules.length}>
                 <Icon name="rocket" size={15} />
                 {createRole.isPending ? "Deploying..." : "Review and Deploy"}
               </Button>

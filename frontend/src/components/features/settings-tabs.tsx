@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccess, canVisit } from "@/lib/access";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Card } from "@/components/ui/card";
@@ -17,11 +18,12 @@ const tabs = [
 
 export function SettingsTabs() {
   const pathname = usePathname();
+  const { data: access } = useAccess();
 
   return (
     <Card className="mb-6 p-1.5">
       <div className="flex flex-wrap gap-1.5">
-        {tabs.map((tab) => {
+        {tabs.filter((tab) => canVisit(access, tab.href)).map((tab) => {
           const active = pathname.startsWith(tab.href);
           return (
             <Link

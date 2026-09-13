@@ -110,7 +110,9 @@ export interface StudentInput {
   campusId: string;
   classSectionId: string;
   rollNo?: string;
-  roleId: string;
+  /** Ignored by the backend — portal roles are fixed server-side
+   * (student/parent). Kept optional only for older callers. */
+  roleId?: string;
 }
 
 export interface CreateStudentResult {

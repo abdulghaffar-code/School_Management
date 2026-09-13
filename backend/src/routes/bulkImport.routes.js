@@ -1,6 +1,7 @@
 const express = require("express");
 const bulkImportController = require("../controllers/bulkImport.controller");
 const { authenticate } = require("../middleware/authenticate");
+const { scopeCampus } = require("../middleware/scopeCampus");
 const { requirePermission } = require("../middleware/authorize");
 const { uploadSpreadsheet } = require("../middleware/uploadSpreadsheet");
 const { roleHasPermission } = require("../services/permission.service");
@@ -9,7 +10,11 @@ const { asyncHandler } = require("../utils/asyncHandler");
 
 const router = express.Router();
 
-router.use(authenticate);
+// scopeCampus is required here like every other write route: without it,
+// req.campusScope is undefined and a campus-scoped admin could import
+// students/teachers into ANY campus just by typing that campus's name in
+// the spreadsheet (the Campus Name column is resolved per row).
+router.use(authenticate, scopeCampus);
 
 /**
  * Passes if the current role has ANY of the given (moduleKey, action)

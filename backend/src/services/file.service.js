@@ -2,6 +2,7 @@ const path = require("path");
 const { prisma } = require("../config/prisma");
 const { cloudinary } = require("../config/cloudinary");
 const { AppError } = require("../utils/appError");
+const { assertInCampusScope } = require("../utils/campusFilter");
 
 function sanitizeOriginalName(name) {
   // Strips any path segments and control characters — this value is only
@@ -36,7 +37,22 @@ function uploadBufferToCloudinary(buffer, options) {
   });
 }
 
-async function saveUploadedFile(multerFile, { purpose, relatedStudentId, relatedTeacherId, isPublic = false }, actorUserId) {
+async function saveUploadedFile(multerFile, { purpose, relatedStudentId, relatedTeacherId, isPublic = false }, actorUserId, campusScope) {
+  // A file inherits the campus of whatever it's attached to — validate the
+  // client-supplied attachment ids BEFORE creating anything, so a
+  // campus-scoped user can't plant a document on another campus's student
+  // or teacher record.
+  if (relatedStudentId) {
+    const student = await prisma.student.findUnique({ where: { id: relatedStudentId }, select: { campusId: true } });
+    if (!student) throw AppError.badRequest("Related student does not exist.");
+    assertInCampusScope(student, campusScope, "Student");
+  }
+  if (relatedTeacherId) {
+    const teacher = await prisma.teacher.findUnique({ where: { id: relatedTeacherId }, select: { campusId: true } });
+    if (!teacher) throw AppError.badRequest("Related teacher does not exist.");
+    assertInCampusScope(teacher, campusScope, "Teacher");
+  }
+
   const uploaded = await uploadBufferToCloudinary(multerFile.buffer, {
     // "auto" picks image vs. raw (PDFs) correctly for our whitelisted types.
     resource_type: "auto",
@@ -65,9 +81,33 @@ async function saveUploadedFile(multerFile, { purpose, relatedStudentId, related
   return serializeFile(file);
 }
 
-async function getFileForDownload(id) {
+async function getFileForDownload(id, user, campusScope) {
   const file = await prisma.file.findUnique({ where: { id } });
   if (!file) throw AppError.notFound("File not found.");
+
+  // Authorization: a PUBLIC file is fetchable by any authenticated user
+  // (published notices etc.). A PRIVATE one only by its uploader, an
+  // elevated cross-campus role, or a caller campus-scoped to the file's
+  // own campus — the file inherits the campus of the student/teacher it's
+  // attached to, falling back to its uploader's campus. Without this,
+  // every signed Cloudinary URL was mintable by ANY authenticated user
+  // for ANY private file just by guessing ids — the "signed" URL was
+  // security theater. 404, not 403: never confirm a private file exists.
+  if (!file.isPublic) {
+    const isUploader = file.uploadedByUserId === user.id;
+    const isElevated = user.role.isCrossCampus;
+    if (!isUploader && !isElevated) {
+      const [student, teacher, uploader] = await Promise.all([
+        file.relatedStudentId ? prisma.student.findUnique({ where: { id: file.relatedStudentId }, select: { campusId: true } }) : null,
+        file.relatedTeacherId ? prisma.teacher.findUnique({ where: { id: file.relatedTeacherId }, select: { campusId: true } }) : null,
+        prisma.user.findUnique({ where: { id: file.uploadedByUserId }, select: { campusId: true } }),
+      ]);
+      const ownerCampusId = student?.campusId ?? teacher?.campusId ?? uploader?.campusId ?? null;
+      if (!ownerCampusId || ownerCampusId !== campusScope) {
+        throw AppError.notFound("File not found.");
+      }
+    }
+  }
 
   const url = cloudinary.url(file.cloudinaryPublicId, {
     resource_type: file.cloudinaryResourceType,

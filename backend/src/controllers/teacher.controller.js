@@ -1,10 +1,24 @@
 const teacherService = require("../services/teacher.service");
 const attendanceService = require("../services/attendance.service");
 const salaryService = require("../services/salary.service");
-const { roleHasPermission } = require("../services/permission.service");
+const roleHasPermission = require("../services/permission.service").roleHasPermission;
+const { prisma } = require("../config/prisma");
 const { AppError } = require("../utils/appError");
 const { asyncHandler } = require("../utils/asyncHandler");
 const { sendList, sendSuccess } = require("../utils/apiResponse");
+
+/** Campus-scope check for any teacher-scoped read (profile, attendance,
+ * salary history) requested by id — mirrors the list endpoint's
+ * resolveCampusFilter, which the by-id endpoints used to skip entirely. A
+ * campus-scoped caller gets a 404 (existence never confirmed) for another
+ * campus's teacher; cross-campus callers pass freely. */
+async function assertTeacherInScope(teacherId, campusScope) {
+  if (!campusScope) return;
+  const teacher = await prisma.teacher.findUnique({ where: { id: teacherId }, select: { campusId: true } });
+  if (!teacher || teacher.campusId !== campusScope) {
+    throw AppError.notFound("Teacher not found.");
+  }
+}
 
 /** "Assign Monthly Salary" is a field-level sub-permission, not a separate
  * route — editing a teacher is otherwise governed entirely by the ordinary
@@ -30,7 +44,7 @@ const list = asyncHandler(async (req, res) => {
 });
 
 const getOne = asyncHandler(async (req, res) => {
-  const teacher = await teacherService.getTeacherById(req.params.id);
+  const teacher = await teacherService.getTeacherById(req.params.id, req.campusScope);
   sendSuccess(res, 200, teacher);
 });
 
@@ -41,7 +55,7 @@ const create = asyncHandler(async (req, res) => {
 
 const update = asyncHandler(async (req, res) => {
   await assertCanAssignSalary(req);
-  const teacher = await teacherService.updateTeacher(req.params.id, req.body, req.user.id, req);
+  const teacher = await teacherService.updateTeacher(req.params.id, req.body, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, teacher);
 });
 
@@ -51,16 +65,17 @@ const transferCampus = asyncHandler(async (req, res) => {
 });
 
 const archive = asyncHandler(async (req, res) => {
-  const teacher = await teacherService.archiveTeacher(req.params.id, req.user.id, req);
+  const teacher = await teacherService.archiveTeacher(req.params.id, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, teacher);
 });
 
 const attendanceSummary = asyncHandler(async (req, res) => {
-  const summary = await attendanceService.getTeacherAttendanceSummary(req.params.id, 6, req.query.monthsAgo);
+  const summary = await attendanceService.getTeacherAttendanceSummary(req.params.id, 6, req.query.monthsAgo, req.campusScope);
   sendSuccess(res, 200, summary);
 });
 
 const salaryHistory = asyncHandler(async (req, res) => {
+  await assertTeacherInScope(req.params.id, req.campusScope);
   const history =
     req.query.full === "true"
       ? await salaryService.getFullTeacherSalaryHistory(req.params.id)
@@ -69,6 +84,7 @@ const salaryHistory = asyncHandler(async (req, res) => {
 });
 
 const salaryAmountHistory = asyncHandler(async (req, res) => {
+  await assertTeacherInScope(req.params.id, req.campusScope);
   const history = await salaryService.getTeacherSalaryAmountHistory(req.params.id);
   sendSuccess(res, 200, history);
 });

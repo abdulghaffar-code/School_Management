@@ -1,13 +1,15 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Icon } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { printCurrentPage } from "@/lib/export";
+import { useSession } from "@/lib/session";
+import { useAccess, canVisit } from "@/lib/access";
 import {
   getReportSections,
   REPORT_DATE_RANGES,
@@ -102,6 +104,24 @@ function ReportSectionTable({
 
 function ReportPreviewContent() {
   const searchParams = useSearchParams();
+  const { user, ready } = useSession();
+  const { data: access, isLoading: accessLoading } = useAccess();
+  const router = useRouter();
+
+  // This page lives OUTSIDE the (dashboard) route group, so the AppShell's
+  // route guard never runs for it — a signed-out visitor (or a student who
+  // guessed the URL) would otherwise see the full financial report render
+  // against their (nonexistent) session. Same checks, applied locally:
+  // must be logged in AND pass the same reports permission rule.
+  const allowed = !!access && canVisit(access, "/super-admin/reports");
+  useEffect(() => {
+    if (!ready) return;
+    if (!user) {
+      router.replace("/login");
+    } else if (!accessLoading && !allowed) {
+      router.replace("/workspace");
+    }
+  }, [ready, user, accessLoading, allowed, router]);
 
   const modulesParam = searchParams.get("modules");
   const selectedModules: ReportModuleId[] = modulesParam
@@ -110,10 +130,22 @@ function ReportPreviewContent() {
   const range = (searchParams.get("range") as ReportDateRange | null) ?? "this-month";
   const rangeLabel = REPORT_DATE_RANGES.find((r) => r.id === range)?.label ?? range;
 
+  // Hooks must run unconditionally (rules-of-hooks) — the auth guard's
+  // early return below happens AFTER all hooks, and this query stays idle
+  // (enabled: false) until the caller is actually authorized.
   const { data: sections, isLoading } = useQuery({
     queryKey: ["report-preview", selectedModules.join(","), range],
     queryFn: () => getReportSections(selectedModules.length ? selectedModules : allModuleIds, range),
+    enabled: allowed,
   });
+
+  if (!ready || !user || accessLoading || !allowed) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-surface">
+        <Icon name="loader" size={24} className="animate-spin text-brand-500" />
+      </div>
+    );
+  }
 
   const byModule = Object.fromEntries((sections ?? []).map((s, i) => [selectedModules[i] ?? allModuleIds[i], s]));
   const financial = byModule.financial;

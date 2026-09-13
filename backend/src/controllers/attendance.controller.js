@@ -3,12 +3,12 @@ const { asyncHandler } = require("../utils/asyncHandler");
 const { sendList, sendSuccess } = require("../utils/apiResponse");
 
 const markStudents = asyncHandler(async (req, res) => {
-  const rows = await attendanceService.markStudentAttendance(req.body, req.user, req);
+  const rows = await attendanceService.markStudentAttendance(req.body, req.user, req, req.campusScope);
   sendSuccess(res, 201, rows);
 });
 
 const updateStudentMark = asyncHandler(async (req, res) => {
-  const row = await attendanceService.updateStudentAttendance(req.params.id, req.body, req.user, req);
+  const row = await attendanceService.updateStudentAttendance(req.params.id, req.body, req.user, req, req.campusScope);
   sendSuccess(res, 200, row);
 });
 
@@ -18,7 +18,7 @@ const listStudents = asyncHandler(async (req, res) => {
 });
 
 const markTeachers = asyncHandler(async (req, res) => {
-  const rows = await attendanceService.markTeacherAttendance(req.body, req.user.id, req);
+  const rows = await attendanceService.markTeacherAttendance(req.body, req.user.id, req, req.campusScope);
   sendSuccess(res, 201, rows);
 });
 

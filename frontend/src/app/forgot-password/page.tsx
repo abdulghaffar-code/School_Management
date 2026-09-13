@@ -32,10 +32,10 @@ export default function ForgotPasswordPage() {
     setSubmitting(true);
     try {
       const result = await requestPasswordRecovery(email);
-      // devOtp is only present because no real SMS/email provider is wired
-      // up on the backend yet — surface it so the flow is testable end to
-      // end; a production build would drop this entirely (see backend's
-      // auth.controller.js comment on the /recover endpoint).
+      // The backend only ever includes devOtp in non-production (where no
+      // email provider exists), so the dev banner below shows up locally
+      // and disappears in a production build entirely — the OTP never
+      // crosses the wire in production (see auth.controller.js#recover).
       const query = result.devOtp
         ? `?email=${encodeURIComponent(email)}&devOtp=${encodeURIComponent(result.devOtp)}`
         : `?email=${encodeURIComponent(email)}`;

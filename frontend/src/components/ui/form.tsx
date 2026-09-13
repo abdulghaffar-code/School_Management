@@ -97,6 +97,9 @@ export function Toggle({
     <label className={`inline-flex items-center gap-2.5 select-none ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}>
       <span
         role="switch"
+        aria-label={label}
+        tabIndex={disabled ? -1 : 0}
+        onKeyDown={(event) => { if (!disabled && (event.key === " " || event.key === "Enter")) { event.preventDefault(); onChange(!checked); } }}
         aria-checked={checked}
         aria-disabled={disabled}
         onClick={() => !disabled && onChange(!checked)}

@@ -32,5 +32,6 @@ router.post("/recover", authAttemptLimiter, validate(recoverSchema), authControl
 router.post("/verify-otp", authAttemptLimiter, validate(verifyOtpSchema), authController.verifyOtp);
 router.post("/reset-password", authAttemptLimiter, validate(resetPasswordSchema), authController.resetPassword);
 router.get("/me", authenticate, authController.me);
+router.get("/permissions", authenticate, authController.permissions);
 
 module.exports = router;

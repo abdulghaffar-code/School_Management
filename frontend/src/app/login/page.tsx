@@ -48,7 +48,7 @@ export default function LoginPage() {
       // optional Change Password step first, same as the welcome-email
       // magic-login path — gated by the one flag regardless of how the
       // person logged in.
-      router.push(user.mustChangePassword ? "/change-password" : (roleHome[user.role] ?? "/login"));
+      router.push(user.mustChangePassword ? "/change-password" : (roleHome[user.role] ?? "/workspace"));
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : "Unable to sign in. Please try again.");
       setSubmitting(false);

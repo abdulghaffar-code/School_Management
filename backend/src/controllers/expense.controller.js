@@ -13,7 +13,7 @@ const create = asyncHandler(async (req, res) => {
 });
 
 const reverse = asyncHandler(async (req, res) => {
-  const expense = await expenseService.reverseExpense(req.params.id, req.user.id, req);
+  const expense = await expenseService.reverseExpense(req.params.id, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, expense);
 });
 

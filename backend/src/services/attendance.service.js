@@ -1,7 +1,7 @@
 const { prisma } = require("../config/prisma");
 const { AppError } = require("../utils/appError");
 const { toPrismaPage, buildMeta } = require("../utils/pagination");
-const { resolveCampusFilter } = require("../utils/campusFilter");
+const { resolveCampusFilter, assertInCampusScope } = require("../utils/campusFilter");
 const { writeAuditLog } = require("./audit.service");
 const { assertAttendanceMarkableDate } = require("./holiday.service");
 
@@ -89,7 +89,7 @@ function serializeStudentAttendance(row) {
  * attendance go through the dedicated PATCH endpoint instead, which
  * stamps editedByUserId/editedAt for the audit trail.
  */
-async function markStudentAttendance({ classSectionId, date, marks }, actorUser, req) {
+async function markStudentAttendance({ classSectionId, date, marks }, actorUser, req, campusScope) {
   await assertTeacherCanMarkClass(actorUser, classSectionId);
   await assertAttendanceMarkableDate(date);
   // This is an upsert (see below) — a non-super-admin re-submitting a PAST
@@ -101,6 +101,12 @@ async function markStudentAttendance({ classSectionId, date, marks }, actorUser,
   const validStudents = await prisma.student.findMany({ where: { id: { in: studentIds }, classSectionId } });
   if (validStudents.length !== studentIds.length) {
     throw AppError.badRequest("One or more students do not belong to this class.");
+  }
+  // Class membership alone isn't enough — a cross-campus classSectionId
+  // + student-id combo must never let a campus-scoped marker write
+  // attendance rows for another campus's students.
+  if (campusScope && validStudents.some((s) => s.campusId !== campusScope)) {
+    throw AppError.forbidden("You can only mark attendance for your own campus's students.");
   }
 
   const dayOnly = toDateOnly(date);
@@ -128,9 +134,15 @@ async function markStudentAttendance({ classSectionId, date, marks }, actorUser,
   return rows.map(serializeStudentAttendance);
 }
 
-async function updateStudentAttendance(id, { status, remarks }, actorUser, req) {
+async function updateStudentAttendance(id, { status, remarks }, actorUser, req, campusScope) {
   const existing = await prisma.studentAttendance.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound("Attendance record not found.");
+
+  // The record's student's campus must be inside the caller's scope —
+  // otherwise a campus-scoped teacher/admin could rewrite another
+  // campus's attendance history by id.
+  const recordStudent = await prisma.student.findUnique({ where: { id: existing.studentId }, select: { campusId: true } });
+  assertInCampusScope(recordStudent, campusScope, "Attendance record");
 
   await assertTeacherCanMarkClass(actorUser, existing.classSectionId);
   assertAttendanceEditAllowed(actorUser, existing.date);
@@ -185,8 +197,18 @@ function serializeTeacherAttendance(row) {
   };
 }
 
-async function markTeacherAttendance({ date, marks }, actorUserId, req) {
+async function markTeacherAttendance({ date, marks }, actorUserId, req, campusScope) {
   await assertAttendanceMarkableDate(date);
+
+  // Same campus guard as markStudentAttendance: a campus-scoped admin
+  // must not write attendance rows for another campus's teachers.
+  const teacherIds = marks.map((m) => m.teacherId);
+  if (campusScope && teacherIds.length > 0) {
+    const outOfScope = await prisma.teacher.count({ where: { id: { in: teacherIds }, campusId: { not: campusScope } } });
+    if (outOfScope > 0) {
+      throw AppError.forbidden("You can only mark attendance for your own campus's teachers.");
+    }
+  }
 
   const dayOnly = toDateOnly(date);
 
@@ -235,9 +257,10 @@ function clampMonthsAgo(monthsAgo, monthsBack) {
   return Math.min(n, monthsBack - 1);
 }
 
-async function getStudentAttendanceSummary(studentId, monthsBack = 6, monthsAgo = 0) {
+async function getStudentAttendanceSummary(studentId, monthsBack = 6, monthsAgo = 0, campusScope) {
   const student = await prisma.student.findUnique({ where: { id: studentId } });
   if (!student) throw AppError.notFound("Student not found.");
+  assertInCampusScope(student, campusScope, "Student");
   const targetMonthsAgo = clampMonthsAgo(monthsAgo, monthsBack);
 
   const now = new Date();
@@ -276,9 +299,10 @@ async function getStudentAttendanceSummary(studentId, monthsBack = 6, monthsAgo 
   };
 }
 
-async function getTeacherAttendanceSummary(teacherId, monthsBack = 6, monthsAgo = 0) {
+async function getTeacherAttendanceSummary(teacherId, monthsBack = 6, monthsAgo = 0, campusScope) {
   const teacher = await prisma.teacher.findUnique({ where: { id: teacherId } });
   if (!teacher) throw AppError.notFound("Teacher not found.");
+  assertInCampusScope(teacher, campusScope, "Teacher");
   const targetMonthsAgo = clampMonthsAgo(monthsAgo, monthsBack);
 
   const now = new Date();

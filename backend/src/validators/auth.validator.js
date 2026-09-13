@@ -26,7 +26,12 @@ const magicLoginSchema = z.object({
   token: z.string().min(1, "token is required."),
 });
 
+// Shape-only: WHETHER currentPassword is required depends on the caller's
+// mustChangePassword flag (the first-login flow has no user-chosen password
+// to re-verify yet) — that business rule lives in auth.service.js,
+// same pattern as updateMyProfileSchema.
 const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).optional(),
   newPassword: z
     .string()
     .min(8, "Password must be at least 8 characters.")

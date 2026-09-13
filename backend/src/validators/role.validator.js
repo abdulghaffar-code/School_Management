@@ -19,6 +19,7 @@ const createRoleSchema = z.object({
 });
 
 const updateRoleSchema = z.object({
+  expectedVersion: z.number().int().positive().optional(),
   name: z.string().trim().min(1).optional(),
   description: z.string().trim().min(1).optional(),
   departmentId: z.string().trim().min(1).nullable().optional(),
@@ -28,4 +29,5 @@ const updateRoleSchema = z.object({
 
 const listRolesQuerySchema = paginationQuerySchema.extend({});
 
-module.exports = { createRoleSchema, updateRoleSchema, listRolesQuerySchema };
+const batchRolePermissionsSchema = z.object({ roles: z.array(z.object({ roleId: z.string().min(1), expectedVersion: z.number().int().positive(), permissions: z.array(permissionRowSchema) })).min(1).max(100) });
+module.exports = { createRoleSchema, updateRoleSchema, listRolesQuerySchema, batchRolePermissionsSchema };

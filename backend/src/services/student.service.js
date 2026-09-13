@@ -2,7 +2,7 @@ const { prisma } = require("../config/prisma");
 const { env } = require("../config/env");
 const { AppError } = require("../utils/appError");
 const { toPrismaPage, buildMeta } = require("../utils/pagination");
-const { resolveCampusFilter } = require("../utils/campusFilter");
+const { resolveCampusFilter, assertInCampusScope } = require("../utils/campusFilter");
 const { generateStudentDisplayId } = require("./idGenerator.service");
 const { hashPassword, generateTempPassword } = require("../utils/password");
 const { writeAuditLog } = require("./audit.service");
@@ -75,9 +75,13 @@ async function listStudents(query, campusScope) {
   return { data: rows.map(serializeStudent), meta: buildMeta(query, total) };
 }
 
-async function getStudentById(id) {
+async function getStudentById(id, campusScope) {
   const student = await prisma.student.findUnique({ where: { id }, include: studentInclude });
   if (!student) throw AppError.notFound("Student not found.");
+  // A campus-scoped caller must never be able to pull another campus's
+  // student by editing the URL id (every LIST endpoint is already scoped;
+  // the by-id endpoints were not). 404, not 403 — don't confirm existence.
+  assertInCampusScope(student, campusScope, "Student");
   return serializeStudent(student);
 }
 
@@ -94,14 +98,22 @@ async function nextRollNo(tx, classSection) {
  * exactly once.
  */
 async function createStudent(input, actorUserId, req) {
-  const [classSection, campus, role] = await Promise.all([
+  // Portal-account roles are NEVER taken from the client. The caller used
+  // to be able to pass any roleId here — including the super-admin role's
+  // id — and a new login was minted with exactly that role: full privilege
+  // escalation from any students:create holder. The student's own portal
+  // account is by definition a student; the guardian's is by definition a
+  // parent. (input.roleId is still accepted by the validator but ignored,
+  // so older clients keep working.)
+  const [classSection, campus, studentRole, parentRole] = await Promise.all([
     prisma.classSection.findUnique({ where: { id: input.classSectionId }, include: { grade: true } }),
     prisma.campus.findUnique({ where: { id: input.campusId } }),
-    prisma.role.findUnique({ where: { id: input.roleId } }),
+    prisma.role.findUnique({ where: { shortCode: "student" } }),
+    prisma.role.findUnique({ where: { shortCode: "parent" } }),
   ]);
   if (!classSection) throw AppError.badRequest("Selected class does not exist.");
   if (!campus) throw AppError.badRequest("Selected campus does not exist.");
-  if (!role) throw AppError.badRequest("Selected role does not exist.");
+  if (!studentRole) throw AppError.badRequest('No "student" role is configured in this system — cannot enroll.');
 
   for (const email of [input.studentEmail, input.guardianEmail].filter(Boolean)) {
     const existingUser = await prisma.user.findUnique({ where: { email } });
@@ -126,25 +138,24 @@ async function createStudent(input, actorUserId, req) {
           email: input.studentEmail,
           phone: input.studentContact || null,
           passwordHash: await hashPassword(tempPassword),
-          roleId: input.roleId,
+          roleId: studentRole.id,
           campusId: campus.id,
           mustChangePassword: true,
         },
       });
       studentUserId = user.id;
-      generatedCredentials.push({ userId: user.id, label: "Student Login", email: input.studentEmail, roleName: role.name, password: tempPassword });
+      generatedCredentials.push({ userId: user.id, label: "Student Login", email: input.studentEmail, roleName: studentRole.name, password: tempPassword });
     }
 
     let guardianUserId = null;
     if (input.guardianEmail) {
-      const parentRole = await tx.role.findUnique({ where: { shortCode: "parent" } });
       const tempPassword = generateTempPassword();
       const user = await tx.user.create({
         data: {
           email: input.guardianEmail,
           phone: input.guardianPhone || null,
           passwordHash: await hashPassword(tempPassword),
-          roleId: parentRole ? parentRole.id : input.roleId,
+          roleId: parentRole ? parentRole.id : studentRole.id,
           campusId: campus.id,
           mustChangePassword: true,
         },
@@ -154,7 +165,7 @@ async function createStudent(input, actorUserId, req) {
         userId: user.id,
         label: "Parent or Guardian Login",
         email: input.guardianEmail,
-        roleName: parentRole ? parentRole.name : role.name,
+        roleName: parentRole ? parentRole.name : studentRole.name,
         password: tempPassword,
       });
     }
@@ -230,9 +241,10 @@ async function createStudent(input, actorUserId, req) {
   return { student: serializeStudent(student), credentials: generatedCredentials, emailAttempted: mailerService.isMailerConfigured() };
 }
 
-async function updateStudent(id, input, actorUserId, req) {
+async function updateStudent(id, input, actorUserId, req, campusScope) {
   const existing = await prisma.student.findUnique({ where: { id }, include: { guardian: true } });
   if (!existing) throw AppError.notFound("Student not found.");
+  assertInCampusScope(existing, campusScope, "Student");
 
   await prisma.$transaction(async (tx) => {
     await tx.student.update({
@@ -248,7 +260,7 @@ async function updateStudent(id, input, actorUserId, req) {
   });
 
   await writeAuditLog({ actorUserId, action: "UPDATE_STUDENT", entityType: "Student", entityId: id, beforeData: existing, afterData: input, req });
-  return getStudentById(id);
+  return getStudentById(id, campusScope);
 }
 
 /**
@@ -259,11 +271,18 @@ async function updateStudent(id, input, actorUserId, req) {
  * student gets its own audit log row so a promotion batch is traceable
  * student-by-student later.
  */
-async function migrateStudents(studentIds, targetClassSectionId, actorUserId, req) {
+async function migrateStudents(studentIds, targetClassSectionId, actorUserId, req, campusScope) {
   const targetSection = await prisma.classSection.findUnique({ where: { id: targetClassSectionId } });
   if (!targetSection) throw AppError.badRequest("Target class section does not exist.");
 
   const students = await prisma.student.findMany({ where: { id: { in: studentIds } } });
+  // Whole-batch scope check: one out-of-campus id fails the whole request
+  // (all-or-nothing transaction — see below), and a cross-campus caller
+  // (campusScope null) passes freely. 404, not 403 — don't confirm which
+  // ids exist on other campuses.
+  if (campusScope && students.some((s) => s.campusId !== campusScope)) {
+    throw AppError.notFound("Student not found.");
+  }
   if (students.length !== studentIds.length) throw AppError.badRequest("One or more selected students could not be found.");
   const inactive = students.find((s) => s.status !== "ACTIVE");
   if (inactive) throw AppError.badRequest(`${inactive.name} is not an active student and cannot be migrated.`);
@@ -314,7 +333,7 @@ async function migrateStudents(studentIds, targetClassSectionId, actorUserId, re
  * how "hold this student back in their current class" works, by leaving
  * them out of every group.
  */
-async function migrateStudentsBatch(groups, actorUserId, req) {
+async function migrateStudentsBatch(groups, actorUserId, req, campusScope) {
   const allStudentIds = groups.flatMap((g) => g.studentIds);
   const duplicateId = allStudentIds.find((id, index) => allStudentIds.indexOf(id) !== index);
   if (duplicateId) {
@@ -324,6 +343,11 @@ async function migrateStudentsBatch(groups, actorUserId, req) {
   const students = await prisma.student.findMany({ where: { id: { in: allStudentIds } } });
   if (students.length !== allStudentIds.length) {
     throw AppError.badRequest("One or more selected students could not be found.");
+  }
+  // Scope: a campus-scoped caller can only promote/graduate their own
+  // campus's students.
+  if (campusScope && students.some((s) => s.campusId !== campusScope)) {
+    throw AppError.notFound("Student not found.");
   }
   const studentsById = new Map(students.map((s) => [s.id, s]));
   const inactive = students.find((s) => s.status !== "ACTIVE");
@@ -456,9 +480,10 @@ async function transferStudentCampus(id, { targetCampusId, targetClassSectionId 
   return getStudentById(id);
 }
 
-async function archiveStudent(id, { status, reason }, actorUserId, req) {
+async function archiveStudent(id, { status, reason }, actorUserId, req, campusScope) {
   const existing = await prisma.student.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound("Student not found.");
+  assertInCampusScope(existing, campusScope, "Student");
 
   const student = await prisma.student.update({
     where: { id },
@@ -492,9 +517,10 @@ function assertCanPermanentlyDeleteStudent(actorUser, student) {
 /** Preview shown before permanentlyDeleteStudent — lets the admin see
  * exactly what's about to be erased (and confirm it's really the record
  * they mean) before committing to an irreversible action. */
-async function getDeletionSummary(id, actorUser) {
+async function getDeletionSummary(id, actorUser, campusScope) {
   const student = await prisma.student.findUnique({ where: { id } });
   if (!student) throw AppError.notFound("Student not found.");
+  assertInCampusScope(student, campusScope, "Student");
   assertCanPermanentlyDeleteStudent(actorUser, student);
 
   const [feeTransactionAgg, attendanceRecordCount, fileCount] = await Promise.all([
@@ -532,12 +558,13 @@ async function getDeletionSummary(id, actorUser) {
  * login is a negligible leftover, not the data this operation exists to
  * reclaim.
  */
-async function permanentlyDeleteStudent(id, actorUser, req) {
+async function permanentlyDeleteStudent(id, actorUser, req, campusScope) {
   const student = await prisma.student.findUnique({ where: { id }, include: { classSection: { include: { grade: true } } } });
   if (!student) throw AppError.notFound("Student not found.");
+  assertInCampusScope(student, campusScope, "Student");
   assertCanPermanentlyDeleteStudent(actorUser, student);
 
-  const summary = await getDeletionSummary(id, actorUser);
+  const summary = await getDeletionSummary(id, actorUser, campusScope);
 
   await prisma.$transaction(async (tx) => {
     const [transactions, invoices] = await Promise.all([
@@ -589,12 +616,13 @@ async function permanentlyDeleteStudent(id, actorUser, req) {
  * takes priority over the student's grade's default fee structure. Never
  * trust a client-supplied amount for anything derived from this.
  */
-async function getEffectiveFee(id) {
+async function getEffectiveFee(id, campusScope) {
   const student = await prisma.student.findUnique({
     where: { id },
     include: { customFeeHeads: true, classSection: { include: { grade: { include: { feeHeads: true } } } } },
   });
   if (!student) throw AppError.notFound("Student not found.");
+  assertInCampusScope(student, campusScope, "Student");
 
   const source = student.customFeeHeads.length > 0 ? student.customFeeHeads : student.classSection.grade.feeHeads;
   const feeStructure = source.map((h) => ({ id: h.id, label: h.label, amount: Number(h.amount) }));
@@ -603,9 +631,10 @@ async function getEffectiveFee(id) {
   return { feeStructure, total, isCustom: student.customFeeHeads.length > 0 };
 }
 
-async function setFeeOverride(id, { feeHeads }, actorUserId, req) {
+async function setFeeOverride(id, { feeHeads }, actorUserId, req, campusScope) {
   const existing = await prisma.student.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound("Student not found.");
+  assertInCampusScope(existing, campusScope, "Student");
 
   const total = feeHeads.reduce((sum, h) => sum + h.amount, 0);
 

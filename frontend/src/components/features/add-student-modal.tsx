@@ -14,7 +14,6 @@ import { CredentialsModal, type CredentialAccount } from "@/components/ui/creden
 import { useCampuses } from "@/lib/api/campuses";
 import { useClassSections } from "@/lib/api/classSections";
 import { useGrades } from "@/lib/api/grades";
-import { useRoles } from "@/lib/api/roles";
 import { useCreateStudent, useSetFeeOverride } from "@/lib/api/students";
 import { ApiError } from "@/lib/api-client";
 import { useSession } from "@/lib/session";
@@ -43,7 +42,10 @@ const schema = z.object({
   email: z.string().optional(),
   campusId: z.string().min(1, "Please select a campus"),
   classId: z.string().min(1, "Please select a class"),
-  roleId: z.string().min(1, "Please select a role"),
+  // No longer selectable: the portal-account role is fixed server-side
+  // (student account -> student role, guardian account -> parent role),
+  // so a client-supplied roleId could never mint a higher-privilege login.
+  roleId: z.string().optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -62,7 +64,6 @@ export function AddStudentModal({
   const { data: campuses = [] } = useCampuses();
   const { data: classSections = [] } = useClassSections();
   const { data: grades = [] } = useGrades();
-  const { data: roles = [] } = useRoles();
   const createStudent = useCreateStudent();
   const setFeeOverride = useSetFeeOverride();
   const { user } = useSession();
@@ -129,7 +130,6 @@ export function AddStudentModal({
 
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError("");
-    const role = roles.find((r) => r.id === values.roleId);
     try {
       const { student, credentials, emailAttempted: attempted } = await createStudent.mutateAsync({
         name: values.name,
@@ -143,8 +143,8 @@ export function AddStudentModal({
         campusId: values.campusId,
         classSectionId: section?.id ?? values.classId,
         // No rollNo — backend auto-generates a class-unique one (see
-        // nextRollNo in student.service.js).
-        roleId: values.roleId,
+        // nextRollNo in student.service.js). No roleId either — the
+        // backend now fixes portal roles server-side (student/parent).
       });
 
       // Only write a fee override when the admin actually changed something
@@ -162,7 +162,7 @@ export function AddStudentModal({
 
       if (credentials.length > 0) {
         setEmailAttempted(attempted);
-        setCredentialAccounts(credentials.map((c) => ({ ...c, roleName: c.roleName || role?.name || "Student" })));
+        setCredentialAccounts(credentials.map((c) => ({ ...c, roleName: c.roleName || "Student" })));
       }
     } catch (err) {
       setSubmitError(err instanceof ApiError ? err.message : "Unable to enroll the student. Please try again.");
@@ -275,21 +275,11 @@ export function AddStudentModal({
 
           <div className="border-t border-border pt-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted">Portal Access</p>
-            <div className="mt-3 grid gap-5 sm:grid-cols-2">
-              <Field label="Assigned Role" required hint="Same roles as Settings, Role and Permissions." className="sm:col-span-2">
-                <Select defaultValue="" {...register("roleId")}>
-                  <option value="" disabled>
-                    Select role...
-                  </option>
-                  {roles.map((role) => (
-                    <option key={role.id} value={role.id}>
-                      {role.name}
-                    </option>
-                  ))}
-                </Select>
-                {errors.roleId && <p className="mt-1.5 text-sm text-critical">{errors.roleId.message}</p>}
-              </Field>
-            </div>
+            <p className="mt-2 text-sm text-muted">
+              A student login (and a parent login, if a guardian email is given) is created automatically for any email
+              address entered above — no role assignment needed. Roles are fixed: students get the Student role,
+              guardians the Parent role.
+            </p>
           </div>
 
           <div className="border-t border-border pt-5">

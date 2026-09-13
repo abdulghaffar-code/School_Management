@@ -32,4 +32,9 @@ const remove = asyncHandler(async (req, res) => {
   sendSuccess(res, 200, { deleted: true });
 });
 
-module.exports = { list, getOne, create, update, remove, listModules };
+const updatePermissionsBatch = asyncHandler(async (req, res) => {
+  const roles = await roleService.updatePermissionsBatch(req.body, req.user.id, req);
+  sendSuccess(res, 200, roles);
+});
+
+module.exports = { list, getOne, create, update, remove, listModules, updatePermissionsBatch };

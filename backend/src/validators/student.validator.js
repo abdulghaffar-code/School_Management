@@ -13,7 +13,13 @@ const createStudentSchema = z.object({
   campusId: z.string().trim().min(1, "Campus is required."),
   classSectionId: z.string().trim().min(1, "Class is required."),
   rollNo: z.string().trim().optional(),
-  roleId: z.string().trim().min(1, "Role is required."),
+  // DEPRECATED: accepted-and-ignored for API compatibility — the portal
+  // account role is now ALWAYS resolved server-side to the fixed "student"
+  // role (see createStudent in student.service.js). Never trusted from the
+  // client: a caller could otherwise enroll a student with an email and
+  // this field set to the super-admin role's id, minting a brand-new
+  // super-admin login under a role the caller may not even hold.
+  roleId: z.string().trim().min(1).optional(),
 });
 
 const updateStudentSchema = z.object({

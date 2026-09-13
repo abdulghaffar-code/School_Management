@@ -3,11 +3,12 @@ const roleController = require("../controllers/role.controller");
 const { authenticate } = require("../middleware/authenticate");
 const { requirePermission } = require("../middleware/authorize");
 const { validate } = require("../middleware/validate");
-const { createRoleSchema, updateRoleSchema } = require("../validators/role.validator");
+const { createRoleSchema, updateRoleSchema, batchRolePermissionsSchema } = require("../validators/role.validator");
 
 const router = express.Router();
 
 router.use(authenticate);
+router.patch("/permissions/batch", requirePermission("settings", "edit"), requirePermission("settings.rolesAndPermissions", "edit"), validate(batchRolePermissionsSchema), roleController.updatePermissionsBatch);
 
 router.get("/", requirePermission("settings", "view"), requirePermission("settings.rolesAndPermissions", "view"), roleController.list);
 // Registered before "/:id" so "permission-modules" isn't swallowed as an

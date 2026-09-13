@@ -13,13 +13,13 @@ const template = asyncHandler(async (req, res) => {
 
 const importStudents = asyncHandler(async (req, res) => {
   if (!req.file) throw AppError.badRequest("Please attach the filled-in template file.");
-  const result = await bulkImportService.importStudentsFromWorkbook(req.file.buffer, req.user.id, req);
+  const result = await bulkImportService.importStudentsFromWorkbook(req.file.buffer, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, result);
 });
 
 const importTeachers = asyncHandler(async (req, res) => {
   if (!req.file) throw AppError.badRequest("Please attach the filled-in template file.");
-  const result = await bulkImportService.importTeachersFromWorkbook(req.file.buffer, req.user.id, req);
+  const result = await bulkImportService.importTeachersFromWorkbook(req.file.buffer, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, result);
 });
 

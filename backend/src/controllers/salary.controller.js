@@ -13,7 +13,7 @@ const overview = asyncHandler(async (req, res) => {
 });
 
 const pay = asyncHandler(async (req, res) => {
-  const record = await salaryService.paySalary(req.params.recordId, req.body, req.user.id, req);
+  const record = await salaryService.paySalary(req.params.recordId, req.body, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, record);
 });
 

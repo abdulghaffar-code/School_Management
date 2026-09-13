@@ -43,11 +43,14 @@ export async function magicLogin(token: string): Promise<StoredUser> {
 }
 
 /** The optional "set a new password" step after a first login while
- * mustChangePassword is still true. */
-export async function changePassword(newPassword: string): Promise<StoredUser> {
+ * mustChangePassword is still true — OR a normal password change with
+ * confirmation, which requires the current password (the backend rejects
+ * a session-cookie-only change). currentPassword is omitted exactly when
+ * the account is still in the first-login flow. */
+export async function changePassword(newPassword: string, currentPassword?: string): Promise<StoredUser> {
   const data = await apiFetch<LoginResponse>("/auth/change-password", {
     method: "POST",
-    body: { newPassword },
+    body: currentPassword ? { newPassword, currentPassword } : { newPassword },
   });
   storeUser(data.user);
   return data.user;

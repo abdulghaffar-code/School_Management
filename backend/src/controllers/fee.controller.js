@@ -23,17 +23,17 @@ const listTransactions = asyncHandler(async (req, res) => {
 });
 
 const getTransaction = asyncHandler(async (req, res) => {
-  const txn = await feeService.getTransactionById(req.params.id);
+  const txn = await feeService.getTransactionById(req.params.id, req.campusScope);
   sendSuccess(res, 200, txn);
 });
 
 const recordPayment = asyncHandler(async (req, res) => {
-  const txn = await feeService.recordPayment(req.body, req.user.id, req);
+  const txn = await feeService.recordPayment(req.body, req.user.id, req, req.campusScope);
   sendSuccess(res, 201, txn);
 });
 
 const reverseTransaction = asyncHandler(async (req, res) => {
-  const txn = await feeService.reverseTransaction(req.params.id, req.user.id, req);
+  const txn = await feeService.reverseTransaction(req.params.id, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, txn);
 });
 

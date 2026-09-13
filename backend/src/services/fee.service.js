@@ -1,7 +1,7 @@
 const { prisma } = require("../config/prisma");
 const { AppError } = require("../utils/appError");
 const { toPrismaPage, buildMeta } = require("../utils/pagination");
-const { resolveCampusFilter } = require("../utils/campusFilter");
+const { resolveCampusFilter, assertInCampusScope } = require("../utils/campusFilter");
 const { writeAuditLog } = require("./audit.service");
 const { logActivity } = require("./activity.service");
 const { getMyOrChildStudentIds } = require("./student.service");
@@ -159,9 +159,13 @@ async function notifyFeePaymentReceipt(transaction, student, actorUserId, req) {
   }
 }
 
-async function recordPayment(input, actorUserId, req) {
+async function recordPayment(input, actorUserId, req, campusScope) {
   const student = await prisma.student.findUnique({ where: { id: input.studentId } });
   if (!student) throw AppError.notFound("Student not found.");
+  // A campus-scoped clerk must not be able to record payments against
+  // another campus's student (which would put real money transactions
+  // onto the wrong campus's books).
+  assertInCampusScope(student, campusScope, "Student");
 
   const now = new Date();
   await ensureMonthlyInvoice(student.id, now.getFullYear(), now.getMonth() + 1);
@@ -247,12 +251,13 @@ async function recordPayment(input, actorUserId, req) {
  * statuses are recomputed, and a linked reversal record is created purely
  * for audit/receipt visibility.
  */
-async function reverseTransaction(transactionId, actorUserId, req) {
+async function reverseTransaction(transactionId, actorUserId, req, campusScope) {
   const original = await prisma.feeTransaction.findUnique({
     where: { id: transactionId },
     include: { invoiceApplications: true, items: true },
   });
   if (!original) throw AppError.notFound("Transaction not found.");
+  assertInCampusScope(original, campusScope, "Transaction");
   if (original.status !== "SUCCESS") throw AppError.conflict("Only a successful transaction can be reversed.");
 
   const reversal = await prisma.$transaction(async (tx) => {
@@ -303,9 +308,12 @@ async function listTransactions(query, campusScope) {
   return { data: rows.map(serializeTransaction), meta: buildMeta(query, total) };
 }
 
-async function getTransactionById(id) {
+async function getTransactionById(id, campusScope) {
   const txn = await prisma.feeTransaction.findUnique({ where: { id }, include: { items: true, student: true } });
   if (!txn) throw AppError.notFound("Transaction not found.");
+  // FeeTransaction carries its own campusId — without this check a
+  // campus-scoped fee clerk could pull any campus's receipt by id.
+  assertInCampusScope(txn, campusScope, "Transaction");
   return serializeTransaction(txn);
 }
 
@@ -413,9 +421,10 @@ async function getStatusBreakdown(campusScope, queryCampusId) {
  * student always has a real ledger to show, even before any payment has
  * been recorded against them.
  */
-async function getStudentFeeHistory(studentId, monthsBack = 6) {
+async function getStudentFeeHistory(studentId, monthsBack = 6, campusScope) {
   const student = await prisma.student.findUnique({ where: { id: studentId } });
   if (!student) throw AppError.notFound("Student not found.");
+  assertInCampusScope(student, campusScope, "Student");
 
   const now = new Date();
   // Never shows a month before the student actually enrolled — a student

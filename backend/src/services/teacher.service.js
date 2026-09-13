@@ -2,13 +2,14 @@ const { prisma } = require("../config/prisma");
 const { env } = require("../config/env");
 const { AppError } = require("../utils/appError");
 const { toPrismaPage, buildMeta } = require("../utils/pagination");
-const { resolveCampusFilter } = require("../utils/campusFilter");
+const { resolveCampusFilter, assertInCampusScope } = require("../utils/campusFilter");
 const { generateTeacherEmployeeId } = require("./idGenerator.service");
 const { hashPassword, generateTempPassword } = require("../utils/password");
 const { writeAuditLog } = require("./audit.service");
 const { logActivity } = require("./activity.service");
 const mailerService = require("./mailer.service");
 const authService = require("./auth.service");
+const { assertCanAssignRole } = require("./roleAssignment.service");
 
 const teacherInclude = {
   department: { select: { id: true, name: true } },
@@ -70,9 +71,11 @@ async function listTeachers(query, campusScope) {
   return { data: rows.map(serializeTeacher), meta: buildMeta(query, total) };
 }
 
-async function getTeacherById(id) {
+async function getTeacherById(id, campusScope) {
   const teacher = await prisma.teacher.findUnique({ where: { id }, include: teacherInclude });
   if (!teacher) throw AppError.notFound("Teacher not found.");
+  // 404, not 403 — don't confirm another campus's teacher exists.
+  assertInCampusScope(teacher, campusScope, "Teacher");
   return serializeTeacher(teacher);
 }
 
@@ -83,6 +86,7 @@ async function getTeacherById(id) {
  * temp password, bcrypt-hashed and returned to the caller exactly once.
  */
 async function createTeacher(input, actorUserId, req) {
+  if (input.teacherEmail) await assertCanAssignRole(req.user, input.roleId);
   const [department, campus, role] = await Promise.all([
     prisma.department.findUnique({ where: { id: input.departmentId } }),
     prisma.campus.findUnique({ where: { id: input.campusId } }),
@@ -182,9 +186,14 @@ async function createTeacher(input, actorUserId, req) {
   return { teacher: serializeTeacher(teacher), credentials, emailAttempted: mailerService.isMailerConfigured() };
 }
 
-async function updateTeacher(id, input, actorUserId, req) {
+async function updateTeacher(id, input, actorUserId, req, campusScope) {
   const existing = await prisma.teacher.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound("Teacher not found.");
+  assertInCampusScope(existing, campusScope, "Teacher");
+  if (input.roleId && existing.userId) {
+    const account = await prisma.user.findUnique({ where: { id: existing.userId } });
+    await assertCanAssignRole(req.user, input.roleId, account.roleId);
+  }
 
   const teacher = await prisma.$transaction(async (tx) => {
     await tx.teacher.update({
@@ -220,9 +229,10 @@ async function updateTeacher(id, input, actorUserId, req) {
   return serializeTeacher(teacher);
 }
 
-async function archiveTeacher(id, actorUserId, req) {
+async function archiveTeacher(id, actorUserId, req, campusScope) {
   const existing = await prisma.teacher.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound("Teacher not found.");
+  assertInCampusScope(existing, campusScope, "Teacher");
 
   const teacher = await prisma.teacher.update({
     where: { id },

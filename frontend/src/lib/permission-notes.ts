@@ -6,8 +6,8 @@
  * real toggles already do; see backend route comments (e.g.
  * students.routes.js's "/me") for why each of these is exempt. */
 export const SELF_SERVICE_NOTES: Record<string, string> = {
-  fee: "A student's or parent's own \"My Fees\" page is always available to that record's own owner and isn't controlled by this grid.",
-  attendance: "A student's or parent's own \"My Attendance\" page is always available to that record's own owner and isn't controlled by this grid.",
+  fee: "My Fees requires Fee Management View access. Records are restricted to the student or guardian.",
+  attendance: "My Attendance requires Student Management View and Attendance View access. Records are restricted to the student or guardian.",
   timetable: "A teacher's or student's own \"My Weekly Schedule\" is always available to that person and isn't controlled by this grid.",
   messaging: "Reading one's own Inbox is always available to every user and isn't controlled by this grid.",
 };

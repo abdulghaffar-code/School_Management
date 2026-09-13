@@ -258,9 +258,19 @@ async function listMyBroadcastDeliveries(userId) {
   }));
 }
 
-async function sendContactMessage(input, senderUser, req) {
+async function sendContactMessage(input, senderUser, req, campusScope) {
   const recipient = await prisma.user.findUnique({ where: { id: input.recipientUserId } });
   if (!recipient) throw AppError.badRequest("Recipient account not found.");
+
+  // Campus scope: a campus-scoped sender must not DM users on other
+  // campuses (internal notifications pass no campusScope — their
+  // recipients are already scope-validated or resolved server-side).
+  // A recipient with NO campus (cross-campus staff account) is always
+  // reachable — that's the "Contact School Office" path for campuses
+  // whose super admin works across all campuses.
+  if (campusScope && recipient.campusId && recipient.campusId !== campusScope) {
+    throw AppError.forbidden("You can only message accounts on your own campus.");
+  }
 
   const message = await prisma.contactMessage.create({
     data: {

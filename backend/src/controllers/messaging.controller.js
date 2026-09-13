@@ -13,7 +13,7 @@ const listBroadcasts = asyncHandler(async (req, res) => {
 });
 
 const sendContactMessage = asyncHandler(async (req, res) => {
-  const message = await messagingService.sendContactMessage(req.body, req.user, req);
+  const message = await messagingService.sendContactMessage(req.body, req.user, req, req.campusScope);
   sendSuccess(res, 201, message);
 });
 

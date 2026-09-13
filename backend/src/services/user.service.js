@@ -1,6 +1,7 @@
 const { prisma } = require("../config/prisma");
 const { AppError } = require("../utils/appError");
 const { toPrismaPage, buildMeta } = require("../utils/pagination");
+const { resolveCampusFilter } = require("../utils/campusFilter");
 const { verifyPassword } = require("../utils/password");
 const { writeAuditLog } = require("./audit.service");
 const authService = require("./auth.service");
@@ -22,9 +23,18 @@ function serializeUser(user) {
 }
 
 async function listUsers(query, campusScope) {
+  // `campusScope` is authoritative and never overridable by the client: it
+  // used to be spread FIRST and then silently overridden by a query-string
+  // `campusId`, letting any settings.userAccounts:view holder enumerate
+  // every user account on every other campus just by editing ?campusId=.
+  // resolveCampusFilter encodes exactly that precedence (own scope wins;
+  // the query filter applies only for cross-campus roles). It also keeps a
+  // campus-scoped caller's query.campusId from quietly WIDENING the result
+  // (spreading both produced `campusId: <scope>` AND `campusId: <query>`
+  // — last-spread wins in Prisma too, so the leak was real).
+  const effectiveCampusId = resolveCampusFilter(campusScope, query.campusId);
   const where = {
-    ...(campusScope ? { campusId: campusScope } : {}),
-    ...(query.campusId ? { campusId: query.campusId } : {}),
+    ...(effectiveCampusId ? { campusId: effectiveCampusId } : {}),
     ...(query.roleId ? { roleId: query.roleId } : {}),
     ...(query.search ? { email: { contains: query.search, mode: "insensitive" } } : {}),
   };
@@ -42,9 +52,34 @@ async function listUsers(query, campusScope) {
   return { data: rows.map(serializeUser), meta: buildMeta(query, total) };
 }
 
-async function updateUserStatus(id, status, actorUserId, req) {
+async function updateUserStatus(id, status, actorUser, req) {
   const existing = await prisma.user.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound("User not found.");
+
+  // Campus-scoped admins can only ever manage accounts on their own
+  // campus — the route's permission gate has no notion of campus, and
+  // scopeCampus only checks the request BODY for a campusId, never the
+  // target user's record. Without this, a campus admin could suspend (or
+  // re-activate) any account anywhere in the system, including a super
+  // admin's, by id alone. 404 rather than 403 so out-of-scope ids can't
+  // even be confirmed to exist. (campusScope comes from
+  // middleware/scopeCampus.js on the request, null for cross-campus roles.)
+  if (req.campusScope && existing.campusId !== req.campusScope) {
+    throw AppError.notFound("User not found.");
+  }
+  // No account may lock a super admin out of the system — not even
+  // another super admin. Locking the last (or any) super-admin login is
+  // the one irreversible administrative lockout: there is no one left
+  // with standing to undo it.
+  if (existing.role.shortCode === "super_admin" && status === "SUSPENDED") {
+    throw AppError.forbidden("Super admin accounts cannot be suspended.");
+  }
+  // A user can never flip their own account's status — an admin suspending
+  // themselves mid-session leaves the campus with no active admin and no
+  // one with permission to undo it.
+  if (existing.id === actorUser.id) {
+    throw AppError.forbidden("You cannot change the status of your own account.");
+  }
 
   const user = await prisma.user.update({
     where: { id },
@@ -61,7 +96,7 @@ async function updateUserStatus(id, status, actorUserId, req) {
   }
 
   await writeAuditLog({
-    actorUserId,
+    actorUserId: actorUser.id,
     action: "UPDATE_USER_STATUS",
     entityType: "User",
     entityId: id,
@@ -166,7 +201,10 @@ async function updateMyProfile(actorUser, input, req) {
 
   let tokens = null;
   if (changingPassword) {
-    const result = await authService.changePassword(actorUser.id, input.newPassword, req);
+    // currentPassword is passed through so changePassword's own guard
+    // re-verifies it (this path already checked it above; the service
+    // would otherwise reject the call as session-cookie-only).
+    const result = await authService.changePassword(actorUser.id, input.newPassword, req, { currentPassword: input.currentPassword });
     tokens = { accessToken: result.accessToken, refreshToken: result.refreshToken };
   }
 

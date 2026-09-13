@@ -16,6 +16,11 @@ import { ApiError, type StoredUser } from "@/lib/api-client";
 
 const schema = z
   .object({
+    // Only required when the account is NOT in the first-login flow — a
+    // first-login user's current password is a school-assigned temporary
+    // one they may have never even seen typed in, so re-verifying it
+    // would add nothing (the backend enforces the same rule).
+    currentPassword: z.string().optional(),
     newPassword: z.string().min(8, "Password must be at least 8 characters"),
     confirmPassword: z.string().min(1, "Please confirm your password"),
   })
@@ -44,7 +49,7 @@ export default function ChangePasswordPage() {
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { newPassword: "", confirmPassword: "" },
+    defaultValues: { currentPassword: "", newPassword: "", confirmPassword: "" },
   });
 
   useEffect(() => {
@@ -61,13 +66,15 @@ export default function ChangePasswordPage() {
     );
   }
 
-  const goHome = (updatedUser: StoredUser) => router.push(roleHome[updatedUser.role] ?? "/login");
+  const goHome = (updatedUser: StoredUser) => router.push(roleHome[updatedUser.role] ?? "/workspace");
 
-  const onSubmit = handleSubmit(async ({ newPassword }) => {
+  const onSubmit = handleSubmit(async ({ newPassword, currentPassword }) => {
     setFormError("");
     setSubmitting(true);
     try {
-      const updated = await changePassword(newPassword);
+      // First-login flow (mustChangePassword still set) skips the current-
+      // password step; every other change requires it, same as the backend.
+      const updated = await changePassword(newPassword, user.mustChangePassword ? undefined : currentPassword);
       setUser(updated);
       goHome(updated);
     } catch (err) {
@@ -95,6 +102,29 @@ export default function ChangePasswordPage() {
       description="You can change your temporary password now, or skip and keep using it."
     >
       <form onSubmit={onSubmit} noValidate className="space-y-5">
+        {!user.mustChangePassword && (
+          <Field label="Current Password" required>
+            <div className="relative">
+              <Input
+                icon="lock"
+                type={showPassword ? "text" : "password"}
+                placeholder="Enter your current password"
+                className="pr-10"
+                {...register("currentPassword")}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-navy-900"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+              >
+                <Icon name={showPassword ? "eye-off" : "eye"} size={16} />
+              </button>
+            </div>
+            {errors.currentPassword && <p className="mt-1.5 text-sm text-critical">{errors.currentPassword.message}</p>}
+          </Field>
+        )}
+
         <Field label="New Password" required>
           <div className="relative">
             <Input

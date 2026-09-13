@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useAccess, can } from "@/lib/access";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Card } from "@/components/ui/card";
@@ -22,6 +23,7 @@ import type { Teacher } from "@/lib/types";
 
 export default function TeachersDirectoryPage() {
   const campusId = useActiveCampusFilter();
+  const { data: access } = useAccess();
   const { data: teacherList = [], isLoading, isError } = useTeachers({ campusId });
   const { data: departments = [] } = useDepartments();
   const archiveTeacher = useArchiveTeacher();
@@ -55,7 +57,7 @@ export default function TeachersDirectoryPage() {
         title="Teachers Directory"
         description="Manage teacher profiles, department mapping, and salary status."
         actions={
-          <Button onClick={() => setAddOpen(true)}>
+          <Button disabled={!can(access, "teachers", "create")} onClick={() => setAddOpen(true)}>
             <Icon name="plus" size={15} />
             Add New Teacher
           </Button>
@@ -125,7 +127,7 @@ export default function TeachersDirectoryPage() {
                         <button
                           type="button"
                           aria-label={`Edit ${teacher.name}`}
-                          onClick={() => setEditTarget(teacher)}
+                          disabled={!can(access, "teachers", "edit")} onClick={() => setEditTarget(teacher)}
                           className="hover:text-brand-600"
                         >
                           <Icon name="pencil" size={16} />
@@ -133,7 +135,7 @@ export default function TeachersDirectoryPage() {
                         <button
                           type="button"
                           aria-label={`Delete ${teacher.name}`}
-                          onClick={() => setDeleteTarget(teacher)}
+                          disabled={!can(access, "teachers", "delete")} onClick={() => setDeleteTarget(teacher)}
                           className="hover:text-critical"
                         >
                           <Icon name="trash" size={16} />
