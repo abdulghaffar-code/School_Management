@@ -69,8 +69,8 @@ async function fetchTeachers(query: { campusId?: string } = {}): Promise<Teacher
   return rows.map(mapTeacher);
 }
 
-export function useTeachers(query: { campusId?: string } = {}) {
-  return useQuery({ queryKey: ["teachers", query], queryFn: () => fetchTeachers(query) });
+export function useTeachers(query: { campusId?: string } = {}, opts: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: ["teachers", query], queryFn: () => fetchTeachers(query), enabled: opts.enabled ?? true });
 }
 
 export function useTeacher(id: string | null) {

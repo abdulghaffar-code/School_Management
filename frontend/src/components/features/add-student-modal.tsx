@@ -62,7 +62,14 @@ export function AddStudentModal({
   section?: ClassSection;
 }) {
   const { data: campuses = [] } = useCampuses();
-  const { data: classSections = [] } = useClassSections();
+  // Classes must come from the SELECTED campus in the form — otherwise a
+  // mismatched campus/class pair could be submitted (now also rejected
+  // server-side). The fetch itself is campus-scoped server-side (never
+  // downloads another campus's classes); the client filter additionally
+  // keeps the dropdown empty until a campus is picked.
+  const [formCampusId, setFormCampusId] = useState<string>("");
+  const { data: fetchedSections = [] } = useClassSections(formCampusId ? { campusId: formCampusId } : {});
+  const classSections = formCampusId ? fetchedSections.filter((s) => s.campusId === formCampusId) : [];
   const { data: grades = [] } = useGrades();
   const createStudent = useCreateStudent();
   const setFeeOverride = useSetFeeOverride();
@@ -86,19 +93,35 @@ export function AddStudentModal({
 
   const watchedClassId = useWatch({ control, name: "classId" });
   const effectiveClassId = section?.id ?? watchedClassId;
+  // A class picked for one campus is meaningless for another — clear it
+  // whenever the campus selection changes (but never fight the preset
+  // section's fixed class above).
+  useEffect(() => {
+    if (!section) setValue("classId", "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formCampusId]);
   const effectiveGradeId = section?.gradeId ?? classSections.find((s) => s.id === effectiveClassId)?.gradeId;
   const grade = grades.find((g) => g.id === effectiveGradeId);
   const gradeDefaultFeeStructure = grade?.feeStructure ?? [];
 
   useEffect(() => {
-    if (section) setValue("classId", section.id);
+    if (section) {
+      setValue("classId", section.id);
+      // Enrolling into a specific class pins the campus to that class's
+      // own campus — the pair must agree (validated server-side too).
+      setValue("campusId", section.campusId);
+      setFormCampusId(section.campusId);
+    }
   }, [section, setValue]);
 
   // Pre-select the admin's currently active campus (see the Topbar campus
   // switcher) as a convenience default — still freely changeable, and does
   // not affect what a cross-campus role can actually see/create elsewhere.
   useEffect(() => {
-    if (open && user?.campusId) setValue("campusId", user.campusId);
+    if (open && user?.campusId) {
+      setValue("campusId", user.campusId);
+      setFormCampusId(user.campusId);
+    }
   }, [open, user, setValue]);
 
   // Seed the fee editor from the selected class's grade default whenever the
@@ -239,7 +262,7 @@ export function AddStudentModal({
             <p className="text-xs font-semibold uppercase tracking-wide text-muted">Academic Assignment</p>
             <div className="mt-3 grid gap-5 sm:grid-cols-2">
               <Field label="Campus" required>
-                <Select defaultValue="" {...register("campusId")}>
+                <Select defaultValue="" {...register("campusId")} onChange={(e) => setFormCampusId(e.target.value)}>
                   <option value="" disabled>
                     Select campus...
                   </option>

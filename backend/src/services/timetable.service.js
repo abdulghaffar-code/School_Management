@@ -1,5 +1,6 @@
 const { prisma } = require("../config/prisma");
 const { AppError } = require("../utils/appError");
+const { assertInCampusScope } = require("../utils/campusFilter");
 const { writeAuditLog } = require("./audit.service");
 
 // ---------------------------------------------------------------------------
@@ -175,12 +176,22 @@ function serializeSlot(slot) {
 
 const slotInclude = { periodSlotDef: true, subject: true, teacher: true, classSection: { include: { grade: true } } };
 
-async function getClassTimetable(classSectionId) {
+async function getClassTimetable(classSectionId, campusScope) {
+  const classSection = await prisma.classSection.findUnique({ where: { id: classSectionId }, select: { campusId: true } });
+  if (!classSection) throw AppError.notFound("Class section not found.");
+  // TimetableSlot itself carries no campusId — its campus is the class
+  // section's. Without this check, a campus-scoped caller could read any
+  // campus's weekly roster by editing the id in the URL. 404, not 3 —
+  // don't confirm another campus's class exists.
+  assertInCampusScope(classSection, campusScope, "Class section");
   const slots = await prisma.timetableSlot.findMany({ where: { classSectionId }, include: slotInclude });
   return slots.map(serializeSlot);
 }
 
-async function getTeacherTimetable(teacherId) {
+async function getTeacherTimetable(teacherId, campusScope) {
+  const teacher = await prisma.teacher.findUnique({ where: { id: teacherId }, select: { campusId: true } });
+  if (!teacher) throw AppError.notFound("Teacher not found.");
+  assertInCampusScope(teacher, campusScope, "Teacher");
   const slots = await prisma.timetableSlot.findMany({ where: { teacherId }, include: slotInclude });
   return slots.map(serializeSlot);
 }
@@ -246,7 +257,7 @@ async function syncHomeroomTeacher(tx, classSectionId, versionId) {
  * "Prevent conflicting timetable assignments unless the business rules
  * explicitly allow them").
  */
-async function assignSlot(input, actorUserId, req) {
+async function assignSlot(input, actorUserId, req, campusScope) {
   const [classSection, subject, teacher] = await Promise.all([
     prisma.classSection.findUnique({ where: { id: input.classSectionId }, include: { grade: true } }),
     prisma.subject.findUnique({ where: { id: input.subjectId } }),
@@ -256,6 +267,23 @@ async function assignSlot(input, actorUserId, req) {
   if (!subject) throw AppError.badRequest("Selected subject does not exist.");
   if (!teacher) throw AppError.badRequest("Selected teacher does not exist.");
   if (teacher.status !== "ACTIVE") throw AppError.badRequest("Selected teacher is not active.");
+  // A campus-scoped caller may only assign into their own campus's
+  // classes — the class/teacher pickers are client-side and the route's
+  // permission gate has no notion of campus. 404-style silence (don't
+  // confirm another campus's class exists) is unnecessary here: the 400
+  // list errors above already reveal existence by id, so stay consistent
+  // with them.
+  if (campusScope && classSection.campusId !== campusScope) {
+    throw AppError.badRequest("Selected class does not exist.");
+  }
+
+  // The teacher must belong to the class's own campus — the picker used to
+  // list every campus's staff, so a cross-campus assignment silently filed
+  // one campus's teacher (and, via syncHomeroomTeacher, their homeroom)
+  // into another campus's class.
+  if (teacher.campusId !== classSection.campusId) {
+    throw AppError.badRequest(`${teacher.name} belongs to a different campus than this class. Pick a teacher from the class's own campus.`);
+  }
 
   const conflicting = await prisma.timetableSlot.findFirst({
     where: {
@@ -314,9 +342,12 @@ async function assignSlot(input, actorUserId, req) {
   return serializeSlot(slot);
 }
 
-async function deleteSlot(id, actorUserId, req) {
-  const existing = await prisma.timetableSlot.findUnique({ where: { id } });
+async function deleteSlot(id, actorUserId, req, campusScope) {
+  const existing = await prisma.timetableSlot.findUnique({ where: { id }, include: { classSection: { select: { campusId: true } } } });
   if (!existing) throw AppError.notFound("Timetable slot not found.");
+  // A campus-scoped caller can't remove another campus's assignment —
+  // the slot's campus is its class section's campus.
+  assertInCampusScope(existing.classSection, campusScope, "Timetable slot");
 
   const firstPeriod = await getFirstPeriodSlotDef(existing.versionId, existing.dayOfWeek);
   const isFirstPeriod = firstPeriod?.id === existing.periodSlotDefId;

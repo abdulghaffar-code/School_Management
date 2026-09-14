@@ -19,6 +19,7 @@ import {
   useWorkingDays,
 } from "@/lib/api/timetable";
 import { useClassSections } from "@/lib/api/classSections";
+import { useActiveCampusFilter } from "@/lib/session";
 import { ApiError } from "@/lib/api-client";
 import { ALL_WEEKDAYS, formatMonthYear, parseMonthYear, timeToMinutes } from "@/lib/period-schedule";
 import type { PeriodSlot, TimetableEntry } from "@/lib/types";
@@ -30,11 +31,15 @@ const WORKING_DAY_PRESETS = [
 ];
 
 export default function AcademicSchedulesPage() {
+  // The assignment grid (and its class list) only ever shows the active
+  // campus's classes — matching the campus shown in the Topbar switcher —
+  // so a slot can't silently be assigned to another campus's class.
+  const campusId = useActiveCampusFilter();
   const { data: workingDays = [], isLoading: workingDaysLoading } = useWorkingDays();
   const updateWorkingDays = useUpdateWorkingDays();
   const { data: versions = [], isLoading: versionsLoading } = usePeriodScheduleVersions();
   const createVersion = useCreatePeriodScheduleVersion();
-  const { data: sections = [] } = useClassSections();
+  const { data: sections = [] } = useClassSections({ campusId });
   const timetableQueries = useClassSectionsTimetables(sections.map((s) => s.id));
 
   const [modalOpen, setModalOpen] = useState(false);

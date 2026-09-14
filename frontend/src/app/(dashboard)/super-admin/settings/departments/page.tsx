@@ -15,6 +15,7 @@ import { Table, THead, Th, Tr, Td } from "@/components/ui/table";
 import { useToast, Toast } from "@/components/ui/toast";
 import { useDepartments, useCreateDepartment } from "@/lib/api/departments";
 import { useTeachers } from "@/lib/api/teachers";
+import { useActiveCampusFilter } from "@/lib/session";
 import { ApiError } from "@/lib/api-client";
 
 const schema = z.object({
@@ -28,7 +29,10 @@ type FormValues = z.infer<typeof schema>;
 
 export default function DepartmentManagementPage() {
   const { data: departments = [], isLoading } = useDepartments();
-  const { data: teachers = [] } = useTeachers();
+  // Only the active campus's teachers can be appointed head of a
+  // department — mirrors the campus badge in the Topbar.
+  const campusId = useActiveCampusFilter();
+  const { data: teachers = [] } = useTeachers(campusId ? { campusId } : {});
   const createDepartment = useCreateDepartment();
   const [submitError, setSubmitError] = useState("");
   const { toast, showToast, dismiss } = useToast();

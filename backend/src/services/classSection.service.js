@@ -1,7 +1,7 @@
 const { prisma } = require("../config/prisma");
 const { AppError } = require("../utils/appError");
 const { toPrismaPage, buildMeta } = require("../utils/pagination");
-const { resolveCampusFilter } = require("../utils/campusFilter");
+const { resolveCampusFilter, assertInCampusScope } = require("../utils/campusFilter");
 const { writeAuditLog } = require("./audit.service");
 
 const classSectionInclude = {
@@ -50,9 +50,13 @@ async function listClassSections(query, campusScope) {
   return { data: rows.map(serializeClassSection), meta: buildMeta(query, total) };
 }
 
-async function getClassSectionById(id) {
+async function getClassSectionById(id, campusScope) {
   const section = await prisma.classSection.findUnique({ where: { id }, include: classSectionInclude });
   if (!section) throw AppError.notFound("Class section not found.");
+  // A campus-scoped caller must never pull another campus's class by
+  // editing the URL id — every LIST endpoint is already scoped; the
+  // by-id endpoint was not. 404, not 403 — don't confirm existence.
+  assertInCampusScope(section, campusScope, "Class section");
   return serializeClassSection(section);
 }
 
@@ -88,9 +92,12 @@ async function createClassSection(input, actorUserId, req) {
   return serializeClassSection(section);
 }
 
-async function updateClassSection(id, input, actorUserId, req) {
+async function updateClassSection(id, input, actorUserId, req, campusScope) {
   const existing = await prisma.classSection.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound("Class section not found.");
+  // A rename/edit is a by-id write — a campus-scoped caller can't edit
+  // another campus's class. 404-style, same as getClassSectionById.
+  assertInCampusScope(existing, campusScope, "Class section");
 
   const section = await prisma.classSection.update({
     where: { id },
@@ -116,13 +123,16 @@ async function updateClassSection(id, input, actorUserId, req) {
  * cascade on delete — without this broader check, a raw Prisma FK
  * violation would surface as an unhandled 500 instead of a clean message.
  */
-async function permanentlyDeleteClassSection(id, actorUser, req) {
+async function permanentlyDeleteClassSection(id, actorUser, req, campusScope) {
   if (actorUser.role.shortCode !== "super_admin") {
     throw AppError.forbidden("Only a Super Admin can permanently delete a class section.");
   }
 
   const existing = await prisma.classSection.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound("Class section not found.");
+  // Super-Admin-only doesn't exempt a campus-scoped admin from their own
+  // campus boundary — they still can't delete another campus's class.
+  assertInCampusScope(existing, campusScope, "Class section");
 
   const [studentCount, timetableSlotCount, attendanceCount] = await Promise.all([
     prisma.student.count({ where: { classSectionId: id } }),
@@ -152,9 +162,10 @@ async function permanentlyDeleteClassSection(id, actorUser, req) {
  * lists/dropdowns without erasing anything. Unlike the permanent delete
  * above, allowed even with students still enrolled: archiving isn't
  * destructive, so there's nothing to protect against. */
-async function archiveClassSection(id, actorUserId, req) {
+async function archiveClassSection(id, actorUserId, req, campusScope) {
   const existing = await prisma.classSection.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound("Class section not found.");
+  assertInCampusScope(existing, campusScope, "Class section");
 
   const section = await prisma.classSection.update({
     where: { id },

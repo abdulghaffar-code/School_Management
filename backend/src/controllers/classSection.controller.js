@@ -8,7 +8,7 @@ const list = asyncHandler(async (req, res) => {
 });
 
 const getOne = asyncHandler(async (req, res) => {
-  const section = await classSectionService.getClassSectionById(req.params.id);
+  const section = await classSectionService.getClassSectionById(req.params.id, req.campusScope);
   sendSuccess(res, 200, section);
 });
 
@@ -18,17 +18,17 @@ const create = asyncHandler(async (req, res) => {
 });
 
 const update = asyncHandler(async (req, res) => {
-  const section = await classSectionService.updateClassSection(req.params.id, req.body, req.user.id, req);
+  const section = await classSectionService.updateClassSection(req.params.id, req.body, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, section);
 });
 
 const remove = asyncHandler(async (req, res) => {
-  await classSectionService.permanentlyDeleteClassSection(req.params.id, req.user, req);
+  await classSectionService.permanentlyDeleteClassSection(req.params.id, req.user, req, req.campusScope);
   sendSuccess(res, 200, { deleted: true });
 });
 
 const archive = asyncHandler(async (req, res) => {
-  const section = await classSectionService.archiveClassSection(req.params.id, req.user.id, req);
+  const section = await classSectionService.archiveClassSection(req.params.id, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, section);
 });
 

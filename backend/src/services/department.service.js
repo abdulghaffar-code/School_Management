@@ -29,6 +29,10 @@ async function createDepartment(input, actorUserId, req) {
   if (input.headTeacherId) {
     const teacher = await prisma.teacher.findUnique({ where: { id: input.headTeacherId } });
     if (!teacher) throw AppError.badRequest("Selected head of department does not exist.");
+    // The head must be a real, active teacher at THIS campus — the HOD
+    // dropdown used to list every campus's staff, so another campus's
+    // teacher could silently become this campus's department head.
+    if (teacher.status === "ARCHIVED") throw AppError.badRequest("Selected head of department is archived.");
   }
   const department = await prisma.department.create({ data: input, include: departmentInclude });
   await writeAuditLog({ actorUserId, action: "CREATE_DEPARTMENT", entityType: "Department", entityId: department.id, afterData: input, req });
@@ -42,6 +46,7 @@ async function updateDepartment(id, input, actorUserId, req) {
   if (input.headTeacherId) {
     const teacher = await prisma.teacher.findUnique({ where: { id: input.headTeacherId } });
     if (!teacher) throw AppError.badRequest("Selected head of department does not exist.");
+    if (teacher.status === "ARCHIVED") throw AppError.badRequest("Selected head of department is archived.");
   }
 
   const department = await prisma.department.update({ where: { id }, data: input, include: departmentInclude });

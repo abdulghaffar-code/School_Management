@@ -113,6 +113,14 @@ async function createStudent(input, actorUserId, req) {
   ]);
   if (!classSection) throw AppError.badRequest("Selected class does not exist.");
   if (!campus) throw AppError.badRequest("Selected campus does not exist.");
+  // Campus and class are chosen independently in the enroll form, so a
+  // mismatched pair would silently file the student under one campus
+  // while their class section (and every campus-scoped query on them)
+  // belongs to another. The Student row's campusId is always derived from
+  // the class section's own campus — the request's campusId must agree.
+  if (classSection.campusId !== campus.id) {
+    throw AppError.badRequest("The selected class belongs to a different campus than the selected campus. Pick a class at the chosen campus.");
+  }
   if (!studentRole) throw AppError.badRequest('No "student" role is configured in this system — cannot enroll.');
 
   for (const email of [input.studentEmail, input.guardianEmail].filter(Boolean)) {

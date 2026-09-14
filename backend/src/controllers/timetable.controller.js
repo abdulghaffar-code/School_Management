@@ -28,22 +28,22 @@ const updateVersion = asyncHandler(async (req, res) => {
 });
 
 const getClassTimetable = asyncHandler(async (req, res) => {
-  const timetable = await timetableService.getClassTimetable(req.params.id);
+  const timetable = await timetableService.getClassTimetable(req.params.id, req.campusScope);
   sendSuccess(res, 200, timetable);
 });
 
 const getTeacherTimetable = asyncHandler(async (req, res) => {
-  const timetable = await timetableService.getTeacherTimetable(req.params.id);
+  const timetable = await timetableService.getTeacherTimetable(req.params.id, req.campusScope);
   sendSuccess(res, 200, timetable);
 });
 
 const assignSlot = asyncHandler(async (req, res) => {
-  const slot = await timetableService.assignSlot(req.body, req.user.id, req);
+  const slot = await timetableService.assignSlot(req.body, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, slot);
 });
 
 const deleteSlot = asyncHandler(async (req, res) => {
-  await timetableService.deleteSlot(req.params.id, req.user.id, req);
+  await timetableService.deleteSlot(req.params.id, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, { id: req.params.id });
 });
 
