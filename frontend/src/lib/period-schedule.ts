@@ -95,3 +95,56 @@ export function getCurrentMonthYear(): string {
   const now = new Date();
   return `${MONTH_NAMES[now.getMonth()]} ${now.getFullYear()}`;
 }
+
+/** The "Month Year" label of the month right after (year, month) — used
+ * to default a new schedule's "Starts From" when it's based on a previous
+ * schedule's flow (the new one naturally takes over the following month). */
+export function nextMonthYearLabel(year: number, month: number): string {
+  // Date months are 0-indexed, so passing the 1-indexed month through
+  // unchanged already lands on the NEXT month.
+  const d = new Date(year, month, 1);
+  return `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+export interface InferredDayFlow {
+  totalPeriods: number;
+  duration: number;
+  startTime: string;
+  includeBreak: boolean;
+  breakAfterPeriod: number;
+  breakDuration: number;
+}
+
+/** Reverse-engineers a saved schedule's "flow" — the same parameter set
+ * the Configure Master Period modal takes as input (period count, duration,
+ * start time, recess placement) — from one day's worth of its periods.
+ * Returns null when the day has no teaching periods at all. Assumes a
+ * uniform period duration (the modal's own output), so hand-tuned odd
+ * lengths infer to the first period's duration. */
+export function inferDayFlow(periods: PeriodSlot[]): InferredDayFlow | null {
+  const teaching = periods.filter((p) => !p.isBreak);
+  if (teaching.length === 0) return null;
+
+  const first = teaching[0];
+  const duration = timeToMinutes(first.end) - timeToMinutes(first.start);
+
+  const breakIndex = periods.findIndex((p) => p.isBreak);
+  let includeBreak = false;
+  let breakAfterPeriod = teaching.length;
+  let breakDuration = 30;
+  if (breakIndex >= 0) {
+    includeBreak = true;
+    breakAfterPeriod = periods.slice(0, breakIndex).filter((p) => !p.isBreak).length;
+    const recess = periods[breakIndex];
+    breakDuration = timeToMinutes(recess.end) - timeToMinutes(recess.start);
+  }
+
+  return {
+    totalPeriods: teaching.length,
+    duration: Math.max(duration, 1),
+    startTime: first.start,
+    includeBreak,
+    breakAfterPeriod: Math.max(breakAfterPeriod, 1),
+    breakDuration: Math.max(breakDuration, 1),
+  };
+}
