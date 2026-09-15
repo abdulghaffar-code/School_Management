@@ -37,6 +37,9 @@ export function Topbar({
   const hasNotifications = isSuperAdmin ? alerts.length > 0 : (inboxData?.messages.length ?? 0) > 0;
   if (!user) return null;
   const notificationsHref = `${getPathPrefixForRole(user.role)}/notifications`;
+  // "All Campuses" mode gates the notifications page too (see access.ts),
+  // so hide the bell rather than have it bounce back to the dashboard.
+  const showNotifications = !(user.isCrossCampus && !campusId);
 
   const handleSwitchCampus = async (campusId: string | null) => {
     setCampusMenuOpen(false);
@@ -128,10 +131,12 @@ export function Topbar({
           </div>
         )}
 
-        <Link href={notificationsHref} className="relative rounded-lg p-2 text-navy-900 hover:bg-slate-100" aria-label="Notifications">
-          <Icon name="bell" size={20} />
-          {hasNotifications && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-critical" />}
-        </Link>
+        {showNotifications && (
+          <Link href={notificationsHref} className="relative rounded-lg p-2 text-navy-900 hover:bg-slate-100" aria-label="Notifications">
+            <Icon name="bell" size={20} />
+            {hasNotifications && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-critical" />}
+          </Link>
+        )}
 
         <div className="relative">
           <button

@@ -1,6 +1,6 @@
 "use client";
 
-import { useAccess, canVisit } from "@/lib/access";
+import { useAccess, canVisit, allCampusesMode } from "@/lib/access";
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -31,6 +31,12 @@ export function Sidebar({
   const extraItems = ["student", "parent", "super_admin"].includes(user.role) ? [] : sharedStaffNav;
   const items = [...ownItems, ...extraItems].filter((item, index, all) => canVisit(access, item.href) && all.findIndex((other) => other.href === item.href) === index);
   if (!ownItems.length) items.unshift({label: "Workspace", href: "/workspace", icon: "grid"});
+  // "All Campuses" mode: the sidebar collapses to the two modules that make
+  // sense without a campus selected (aggregate Dashboard, Campus management
+  // for creating/picking the first one) — same allowlist as canVisit's gate.
+  if (allCampusesMode(access) && !items.some((item) => item.href === "/super-admin/campus")) {
+    items.push({ label: "Campus", href: "/super-admin/campus", icon: "building" });
+  }
 
   const handleLogout = async () => {
     onNavigate?.();
