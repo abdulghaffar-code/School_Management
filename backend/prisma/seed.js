@@ -428,12 +428,21 @@ async function upsertTeachers(departmentByCode, mainCampus) {
   return teachers;
 }
 
-async function upsertGrades() {
+async function upsertGrades(mainCampus) {
+  // Grades are campus-scoped (each campus owns its own class list,
+  // subjects, and fees), so the seed creates the demo grade set under the
+  // main campus only — other campuses deliberately start from an empty
+  // slate, exactly like the user's requirement "har cheez apni hogi,
+  // initial se add karni hogi".
   const gradesByShortCode = {};
   for (const def of GRADE_DEFS) {
-    let grade = await prisma.grade.findUnique({ where: { shortCode: def.shortCode } });
+    let grade = await prisma.grade.findUnique({
+      where: { campusId_shortCode: { campusId: mainCampus.id, shortCode: def.shortCode } },
+    });
     if (!grade) {
-      grade = await prisma.grade.create({ data: { name: def.name, shortCode: def.shortCode } });
+      grade = await prisma.grade.create({
+        data: { campusId: mainCampus.id, name: def.name, shortCode: def.shortCode },
+      });
       for (const [index, s] of def.subjects.entries()) {
         let subject = await prisma.subject.findUnique({ where: { name: s.name } });
         if (!subject) subject = await prisma.subject.create({ data: { name: s.name, icon: s.icon } });
@@ -445,7 +454,7 @@ async function upsertGrades() {
     }
     gradesByShortCode[def.shortCode] = grade;
   }
-  console.log(`✓ ${GRADE_DEFS.length} grades with subjects and fee structures`);
+  console.log(`✓ ${GRADE_DEFS.length} grades (campus-scoped, under ${mainCampus.name}) with subjects and fee structures`);
   return gradesByShortCode;
 }
 
@@ -639,7 +648,7 @@ async function main() {
   console.log("✓ School settings (default 5-day working week)");
 
   const teachers = await upsertTeachers(departmentByCode, mainCampus);
-  const gradesByShortCode = await upsertGrades();
+  const gradesByShortCode = await upsertGrades(mainCampus);
   const sections = await upsertClassSections(gradesByShortCode, mainCampus, teachers);
   await upsertStudents(sections, mainCampus, roleByShortCode.student, roleByShortCode.parent);
   await ensureDemoStudentAndParentLogin(mainCampus, roleByShortCode.student, roleByShortCode.parent);

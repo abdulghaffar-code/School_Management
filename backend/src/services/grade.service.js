@@ -1,5 +1,6 @@
 const { prisma } = require("../config/prisma");
 const { AppError } = require("../utils/appError");
+const { resolveCampusFilter, assertInCampusScope } = require("../utils/campusFilter");
 const { writeAuditLog } = require("./audit.service");
 
 const gradeInclude = {
@@ -10,6 +11,7 @@ const gradeInclude = {
 function serializeGrade(grade) {
   return {
     id: grade.id,
+    campusId: grade.campusId,
     grade: grade.name,
     shortCode: grade.shortCode,
     displayOrder: grade.displayOrder,
@@ -26,21 +28,46 @@ async function findOrCreateSubject(tx, { name, icon }) {
   return tx.subject.create({ data: { name, icon } });
 }
 
-async function listGrades() {
-  const grades = await prisma.grade.findMany({ include: gradeInclude, orderBy: { displayOrder: "asc" } });
+/** Grades are campus-scoped (each campus owns its own class list,
+ * subjects, and fees), so a campus-scoped caller always sees their own
+ * campus's list, and a cross-campus caller sees exactly the one campus
+ * they picked from the Topbar switcher (or every campus when none is
+ * picked). A scoped caller passing ?campusId= can never widen the result —
+ * resolveCampusFilter guarantees that. */
+async function listGrades(campusScope, queryCampusId) {
+  const campusId = resolveCampusFilter(campusScope, queryCampusId);
+  const grades = await prisma.grade.findMany({
+    where: campusId ? { campusId } : undefined,
+    include: gradeInclude,
+    orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
+  });
   return grades.map(serializeGrade);
 }
 
-async function getGradeById(id) {
+async function getGradeById(id, campusScope) {
   const grade = await prisma.grade.findUnique({ where: { id }, include: gradeInclude });
   if (!grade) throw AppError.notFound("Grade not found.");
+  assertInCampusScope(grade, campusScope, "Grade");
   return serializeGrade(grade);
 }
 
-async function createGrade(input, actorUserId, req) {
+async function createGrade(input, actorUserId, req, campusScope) {
+  // A campus-scoped caller can only create grades inside their own campus;
+  // a cross-campus caller names the campus explicitly in the payload.
+  const campusId = campusScope || input.campusId;
+  if (!campusId) throw AppError.badRequest("A campus is required to create a class.");
+
+  const campus = await prisma.campus.findUnique({ where: { id: campusId } });
+  if (!campus) throw AppError.badRequest("Selected campus does not exist.");
+
   const grade = await prisma.$transaction(async (tx) => {
+    const clash = await tx.grade.findFirst({ where: { campusId, name: { equals: input.name, mode: "insensitive" } } });
+    if (clash) throw AppError.conflict(`This campus already has a class named "${clash.name}". Pick a different name.`);
+    const codeClash = await tx.grade.findFirst({ where: { campusId, shortCode: input.shortCode } });
+    if (codeClash) throw AppError.conflict(`This campus already uses the short code "${codeClash.shortCode}". Pick a different one.`);
+
     const created = await tx.grade.create({
-      data: { name: input.name, shortCode: input.shortCode, displayOrder: input.displayOrder },
+      data: { campusId, name: input.name, shortCode: input.shortCode, displayOrder: input.displayOrder },
     });
 
     for (const [index, head] of input.feeHeads.entries()) {
@@ -54,7 +81,7 @@ async function createGrade(input, actorUserId, req) {
     return tx.grade.findUnique({ where: { id: created.id }, include: gradeInclude });
   });
 
-  await writeAuditLog({ actorUserId, action: "CREATE_GRADE", entityType: "Grade", entityId: grade.id, afterData: input, req });
+  await writeAuditLog({ actorUserId, action: "CREATE_GRADE", entityType: "Grade", entityId: grade.id, afterData: { ...input, campusId }, req });
   return serializeGrade(grade);
 }
 
@@ -65,11 +92,21 @@ async function createGrade(input, actorUserId, req) {
  * retroactively rewrites already-generated FeeInvoice rows, since those
  * snapshot their amounts at generation time (see fee.service.js, Phase 2).
  */
-async function updateGrade(id, input, actorUserId, req) {
+async function updateGrade(id, input, actorUserId, req, campusScope) {
   const existing = await prisma.grade.findUnique({ where: { id }, include: gradeInclude });
   if (!existing) throw AppError.notFound("Grade not found.");
+  // A rename/fee edit is a by-id write — a campus-scoped caller can't edit
+  // another campus's grade configuration. 404-style, same as getGradeById.
+  assertInCampusScope(existing, campusScope, "Grade");
 
   const grade = await prisma.$transaction(async (tx) => {
+    if (input.name && input.name !== existing.name) {
+      const clash = await tx.grade.findFirst({
+        where: { campusId: existing.campusId, name: { equals: input.name, mode: "insensitive" }, id: { not: id } },
+      });
+      if (clash) throw AppError.conflict(`This campus already has a class named "${clash.name}". Pick a different name.`);
+    }
+
     await tx.grade.update({
       where: { id },
       data: { name: input.name, displayOrder: input.displayOrder },

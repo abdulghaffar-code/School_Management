@@ -157,7 +157,9 @@ export default function ClassMigrationPage() {
   const effectiveCampusId = campusId || user?.campusId || campuses[0]?.id || "";
 
   const { data: allCampusSections = [] } = useClassSections({ campusId: effectiveCampusId || undefined });
-  const { data: grades = [] } = useGrades();
+  // Migration is within one campus, and grades are campus-scoped — only
+  // the selected campus's grade list is relevant (and fetchable).
+  const { data: grades = [] } = useGrades(effectiveCampusId || undefined);
 
   const sortedSections = [...allCampusSections].sort((a, b) => {
     const orderA = grades.find((g) => g.id === a.gradeId)?.displayOrder ?? 0;

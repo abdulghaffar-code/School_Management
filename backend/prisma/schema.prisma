@@ -313,6 +313,7 @@ model Campus {
   updatedAt       DateTime     @updatedAt
 
   users              User[]
+  grades             Grade[]
   students           Student[]
   teachers           Teacher[]
   classSections      ClassSection[]
@@ -324,10 +325,18 @@ model Campus {
   enrollmentCounters EnrollmentSequenceCounter[]
 }
 
+/// Campus-scoped (not school-wide): every campus owns its own class list,
+/// subjects, and fee structures — nothing is shared between campuses, so a
+/// new campus starts from an empty slate and configures its own. The same
+/// class name (e.g. "Grade 9") therefore exists once per campus that uses
+/// it, each with independent subjects/fees; `code` (shortCode) is likewise
+/// only unique within a campus.
 model Grade {
   id           String   @id @default(cuid())
-  name         String   @unique
-  shortCode    String   @unique
+  campusId     String
+  campus       Campus   @relation(fields: [campusId], references: [id])
+  name         String
+  shortCode    String
   displayOrder Int      @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -335,6 +344,10 @@ model Grade {
   feeHeads      GradeFeeHead[]
   gradeSubjects GradeSubject[]
   classSections ClassSection[]
+
+  @@unique([campusId, name])
+  @@unique([campusId, shortCode])
+  @@index([campusId])
 }
 
 model GradeFeeHead {

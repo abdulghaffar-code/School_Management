@@ -68,12 +68,19 @@ async function getClassSectionById(id, campusScope) {
  * A new class section is created with no homeroom teacher until its
  * timetable is set up.
  */
-async function createClassSection(input, actorUserId, req) {
+async function createClassSection(input, actorUserId, req, campusScope) {
+  // Grades are campus-scoped, so the chosen grade must already belong to
+  // the target campus — a class can never be filed under another campus's
+  // grade configuration. Check campus scope first so the error message
+  // matches whichever constraint the caller actually broke.
+  if (campusScope && input.campusId !== campusScope) {
+    throw AppError.forbidden("You cannot create a class in a different campus than your own.");
+  }
   const grade = await prisma.grade.findUnique({ where: { id: input.gradeId } });
   if (!grade) throw AppError.badRequest("Selected grade does not exist.");
-
-  const campus = await prisma.campus.findUnique({ where: { id: input.campusId } });
-  if (!campus) throw AppError.badRequest("Selected campus does not exist.");
+  if (grade.campusId !== input.campusId) {
+    throw AppError.badRequest("The selected grade belongs to a different campus. Pick or create the grade under this campus.");
+  }
 
   const section = await prisma.classSection.create({
     data: {

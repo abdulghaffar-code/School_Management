@@ -152,6 +152,10 @@ export interface FeeHead {
 
 export interface GradeSubjectFeeConfig {
   id: string;
+  /** Which campus owns this grade — grades (class names, subjects, fees)
+   * are campus-scoped, so the same class name exists independently per
+   * campus. */
+  campusId: string;
   grade: string;
   displayOrder: number;
   subjects: GradeSubject[];

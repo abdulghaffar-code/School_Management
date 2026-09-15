@@ -72,7 +72,8 @@ function RosterRow({ student, spotlight }: { student: Student; spotlight: boolea
  * button (a pattern this app has been actively cleaning up elsewhere). */
 function ClassInfoHeader({ section }: { section: ClassSection }) {
   const { data: campuses = [] } = useCampuses();
-  const { data: grades = [] } = useGrades();
+  // Grades are campus-scoped — this class's campus owns its grade config.
+  const { data: grades = [] } = useGrades(section.campusId);
   const campus = campuses.find((c) => c.id === section.campusId);
   const grade = grades.find((g) => g.id === section.gradeId);
   const subjects = grade?.subjects ?? [];

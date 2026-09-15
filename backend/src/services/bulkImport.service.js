@@ -111,9 +111,19 @@ function buildInstructionsSheet(workbook, { campuses, grades, departments }) {
   campuses.forEach((c) => sheet.addRow([c.name]));
   sheet.addRow([]);
 
-  sheet.addRow(["Existing Grades (new names typed in the Students sheet are created automatically)"]).font = { bold: true };
-  if (grades.length === 0) sheet.addRow(["(none yet)"]);
-  grades.forEach((g) => sheet.addRow([g.name]));
+  // Grades are campus-scoped: the same class name can exist per campus with
+  // its own subjects/fees, so the reference list is grouped by campus.
+  sheet.addRow(["Existing Grades per Campus (new names typed in the Students sheet are created automatically under that campus)"]).font = { bold: true };
+  const gradesByCampus = new Map();
+  for (const g of grades) {
+    if (!gradesByCampus.has(g.campusName)) gradesByCampus.set(g.campusName, []);
+    gradesByCampus.get(g.campusName).push(g.name);
+  }
+  if (gradesByCampus.size === 0) sheet.addRow(["(none yet)"]);
+  for (const [campusName, names] of gradesByCampus) {
+    sheet.addRow([campusName, names.join(", ")]).font = { bold: false };
+    sheet.getCell(sheet.rowCount, 1).font = { italic: true };
+  }
   sheet.addRow([]);
 
   sheet.addRow(["Existing Departments (new names typed in the Teachers sheet are created automatically)"]).font = { bold: true };
@@ -130,7 +140,9 @@ function buildInstructionsSheet(workbook, { campuses, grades, departments }) {
 async function generateImportTemplate() {
   const [campuses, grades, departments] = await Promise.all([
     prisma.campus.findMany({ where: { status: "ACTIVE" }, select: { name: true }, orderBy: { name: "asc" } }),
-    prisma.grade.findMany({ select: { name: true }, orderBy: { name: "asc" } }),
+    prisma.grade.findMany({ select: { name: true, campus: { select: { name: true } } }, orderBy: [{ campusId: "asc" }, { name: "asc" }] }).then((rows) =>
+      rows.map((g) => ({ name: g.name, campusName: g.campus.name })),
+    ),
     prisma.department.findMany({ select: { name: true }, orderBy: { name: "asc" } }),
   ]);
 
@@ -246,20 +258,23 @@ function deriveGradeShortCode(name, existingCodes) {
 /** Lightweight find-or-create — deliberately NOT the full grade.service.js
  * createGrade (which requires feeHeads/subjects arrays a student row
  * won't have). An admin fills those in later via the normal Academic
- * Structure UI. */
-async function findOrCreateGradeByName(gradeName) {
-  const existing = await prisma.grade.findFirst({ where: { name: { equals: gradeName, mode: "insensitive" } } });
+ * Structure UI. Grades are campus-scoped, so the lookup and the new row
+ * are always anchored to the row's own campus — an identical grade name
+ * under a different campus is a separate Grade row with its own (initially
+ * empty) subjects/fees. */
+async function findOrCreateGradeByName(gradeName, campusId) {
+  const existing = await prisma.grade.findFirst({ where: { campusId, name: { equals: gradeName, mode: "insensitive" } } });
   if (existing) return existing;
 
-  const [allGrades, maxOrder] = await Promise.all([
-    prisma.grade.findMany({ select: { shortCode: true } }),
+  const [campusGrades, maxOrder] = await Promise.all([
+    prisma.grade.findMany({ where: { campusId }, select: { shortCode: true } }),
     prisma.grade.aggregate({ _max: { displayOrder: true } }),
   ]);
-  const shortCode = deriveGradeShortCode(gradeName, new Set(allGrades.map((g) => g.shortCode)));
+  const shortCode = deriveGradeShortCode(gradeName, new Set(campusGrades.map((g) => g.shortCode)));
   const digits = (gradeName.match(/\d+/) || [])[0];
   const displayOrder = digits ? Number(digits) : (maxOrder._max.displayOrder ?? 0) + 1;
 
-  return prisma.grade.create({ data: { name: gradeName, shortCode, displayOrder } });
+  return prisma.grade.create({ data: { campusId, name: gradeName, shortCode, displayOrder } });
 }
 
 /** Mirrors classSection.service.js's createClassSection minimal shape
@@ -350,7 +365,7 @@ async function importStudentsFromWorkbook(buffer, actorUserId, req, campusScope)
       if (campusScope && campus.id !== campusScope) {
         throw AppError.badRequest("Campus not in your scope.");
       }
-      const grade = await findOrCreateGradeByName(data.gradeName);
+      const grade = await findOrCreateGradeByName(data.gradeName, campus.id);
       const classSection = await findOrCreateClassSectionByName({
         gradeId: grade.id,
         campusId: campus.id,

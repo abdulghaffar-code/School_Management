@@ -70,7 +70,9 @@ export function AddStudentModal({
   const [formCampusId, setFormCampusId] = useState<string>("");
   const { data: fetchedSections = [] } = useClassSections(formCampusId ? { campusId: formCampusId } : {});
   const classSections = formCampusId ? fetchedSections.filter((s) => s.campusId === formCampusId) : [];
-  const { data: grades = [] } = useGrades();
+  // Grades (and their subjects/fees) are campus-scoped — only the selected
+  // campus's own grade configurations are fetched.
+  const { data: grades = [] } = useGrades(formCampusId || undefined);
   const createStudent = useCreateStudent();
   const setFeeOverride = useSetFeeOverride();
   const { user } = useSession();

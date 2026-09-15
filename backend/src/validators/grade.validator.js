@@ -11,13 +11,20 @@ const subjectRefSchema = z.object({
   icon: z.string().trim().min(1).default("book"),
 });
 
-const createGradeSchema = z.object({
-  name: z.string().trim().min(1, "Grade name is required."),
-  shortCode: z.string().trim().min(1, "Short code is required."),
-  displayOrder: z.coerce.number().int().default(0),
-  subjects: z.array(subjectRefSchema).default([]),
-  feeHeads: z.array(feeHeadInputSchema).default([]),
-});
+const createGradeSchema = z
+  .object({
+    // Only meaningful for a cross-campus caller (their req.campusScope is
+    // null, so the service takes the campus from the payload); a
+    // campus-scoped caller's own campus always wins via scopeCampus
+    // middleware, which rejects a body campusId pointing elsewhere.
+    campusId: z.string().trim().min(1).optional(),
+    name: z.string().trim().min(1, "Grade name is required."),
+    shortCode: z.string().trim().min(1, "Short code is required."),
+    displayOrder: z.coerce.number().int().default(0),
+    subjects: z.array(subjectRefSchema).default([]),
+    feeHeads: z.array(feeHeadInputSchema).default([]),
+  })
+  .strict();
 
 const updateGradeSchema = z.object({
   name: z.string().trim().min(1).optional(),

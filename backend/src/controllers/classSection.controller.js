@@ -13,7 +13,7 @@ const getOne = asyncHandler(async (req, res) => {
 });
 
 const create = asyncHandler(async (req, res) => {
-  const section = await classSectionService.createClassSection(req.body, req.user.id, req);
+  const section = await classSectionService.createClassSection(req.body, req.user.id, req, req.campusScope);
   sendSuccess(res, 201, section);
 });
 

@@ -4,6 +4,7 @@ import type { GradeSubjectFeeConfig, FeeHead } from "../types";
 
 interface ApiGrade {
   id: string;
+  campusId: string;
   grade: string;
   shortCode: string;
   displayOrder: number;
@@ -12,14 +13,26 @@ interface ApiGrade {
 }
 
 function mapGrade(g: ApiGrade): GradeSubjectFeeConfig {
-  return { id: g.id, grade: g.grade, displayOrder: g.displayOrder, subjects: g.subjects, feeStructure: g.feeStructure };
+  return { id: g.id, campusId: g.campusId, grade: g.grade, displayOrder: g.displayOrder, subjects: g.subjects, feeStructure: g.feeStructure };
 }
 
-export function useGrades() {
-  return useQuery({ queryKey: ["grades"], queryFn: () => apiFetch<ApiGrade[]>("/grades").then((rows) => rows.map(mapGrade)) });
+/** Grades (class names, subjects, fee structures) are campus-scoped —
+ * every campus configures its own from scratch. The optional campusId
+ * narrows the fetch server-side; a campus-scoped account is always
+ * narrowed to their own campus by the backend regardless. Cross-campus
+ * admins should pass their active campus (useActiveCampusFilter) so a
+ * picker never silently mixes two campuses' class lists. */
+export function useGrades(campusId?: string) {
+  return useQuery({
+    queryKey: ["grades", campusId ?? "all"],
+    queryFn: () => apiFetch<ApiGrade[]>("/grades", { query: { campusId } }).then((rows) => rows.map(mapGrade)),
+  });
 }
 
 export interface GradeInput {
+  /** Only sent by cross-campus callers creating under a picked campus; a
+   * campus-scoped caller's campus comes from their session server-side. */
+  campusId?: string;
   name: string;
   shortCode: string;
   displayOrder?: number;

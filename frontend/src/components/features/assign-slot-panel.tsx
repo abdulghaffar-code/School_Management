@@ -25,13 +25,15 @@ export function AssignSlotPanel({
   onSaved: (action: "assigned" | "unassigned") => void;
 }) {
   const { data: classSections = [] } = useClassSections();
-  const { data: grades = [] } = useGrades();
   // Teachers are scoped to the TARGET class's own campus (not merely the
   // admin's active-campus filter) — a cross-campus teacher can never be
   // assigned here, and the backend enforces the same rule. The query is
   // disabled (not just filtered) until the class's campus is known, so the
   // panel never even downloads another campus's staff list.
   const classCampusId = entry ? classSections.find((s) => s.id === entry.classSectionId)?.campusId : undefined;
+  // Subjects live on the class's grade, and grades are campus-scoped —
+  // fetch only the target class's campus's grade configurations.
+  const { data: grades = [] } = useGrades(classCampusId);
   const { data: teachers = [] } = useTeachers(classCampusId ? { campusId: classCampusId } : {}, { enabled: !!classCampusId });
   const assignSlot = useAssignSlot();
   const deleteSlot = useDeleteSlot();

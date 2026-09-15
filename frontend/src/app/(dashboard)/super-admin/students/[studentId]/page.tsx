@@ -38,7 +38,9 @@ export default function StudentProfilePage({ params }: { params: Promise<{ stude
   const { studentId } = use(params);
   const { data: student, isLoading } = useStudent(studentId);
   const { data: section } = useClassSection(student?.classId ?? null);
-  const { data: grades = [] } = useGrades();
+  // Grades are campus-scoped — the student's own campus's grade
+  // configurations (subjects/fee defaults) are the relevant ones here.
+  const { data: grades = [] } = useGrades(student?.campusId);
   const { data: feeHistory = [] } = useStudentFeeHistory(studentId);
   const { data: classTimetable = [] } = useClassTimetable(student?.classId ?? "");
   const { data: campuses = [] } = useCampuses();

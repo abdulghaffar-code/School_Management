@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { useGrades, useCreateGrade } from "@/lib/api/grades";
 import { useCampuses } from "@/lib/api/campuses";
 import { useCreateClassSection } from "@/lib/api/classSections";
 import { ApiError } from "@/lib/api-client";
-import { useSession } from "@/lib/session";
+import { useSession, useActiveCampusFilter } from "@/lib/session";
 import type { ClassSection, GradeSubjectFeeConfig } from "@/lib/types";
 
 const schema = z.object({
@@ -64,19 +64,27 @@ export function AddClassModal({
   onClose: () => void;
   onCreated: (section: ClassSection) => void;
 }) {
-  const { data: grades = [] } = useGrades();
+  // Only the chosen campus's own grades are offered — grades are
+  // campus-scoped, and the backend rejects a cross-campus grade/campus
+  // pair. The campus is watched straight from the form (rather than
+  // mirrored into extra state) so the grade list follows the picker live.
+  const { user } = useSession();
+  const activeCampusId = useActiveCampusFilter();
   const { data: campuses = [] } = useCampuses();
   const createClassSection = useCreateClassSection();
   const createGrade = useCreateGrade();
-  const { user } = useSession();
   const [submitError, setSubmitError] = useState("");
   const {
     register,
     handleSubmit,
     reset,
     setValue,
+    control,
     formState: { errors },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
+  const watchedCampusId = useWatch({ control, name: "campusId" });
+  const gradesCampusId = watchedCampusId || activeCampusId;
+  const { data: grades = [] } = useGrades(gradesCampusId);
 
   // Pre-select the admin's currently active campus (see the Topbar campus
   // switcher) as a convenience default — still freely changeable.
@@ -93,6 +101,7 @@ export function AddClassModal({
         ? existingGrade.id
         : (
             await createGrade.mutateAsync({
+              campusId: values.campusId,
               name: typedName,
               shortCode: deriveGradeShortCode(typedName),
               displayOrder: deriveGradeDisplayOrder(typedName, grades),
@@ -132,7 +141,15 @@ export function AddClassModal({
       }
     >
       <form onSubmit={onSubmit} noValidate className="grid gap-5 sm:grid-cols-2">
-        <Field label="Grade" required hint="Type an existing grade or a brand new one — new grades are created automatically.">
+        <Field
+          label="Grade"
+          required
+          hint={
+            gradesCampusId
+              ? "Type an existing class of this campus or a brand new one — new classes are created automatically under this campus."
+              : "Select a campus first to see its existing classes."
+          }
+        >
           <Input placeholder="e.g., Grade 9 or Nursery" list="grade-suggestions" autoComplete="off" {...register("gradeName")} />
           <datalist id="grade-suggestions">
             {grades.map((g) => (

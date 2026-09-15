@@ -7,21 +7,31 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { Table, THead, Th, Tr, Td } from "@/components/ui/table";
+import { EmptyState } from "@/components/ui/empty-state";
 import { SubjectModal } from "@/components/features/subject-modal";
 import { FeeHeadModal } from "@/components/features/fee-head-modal";
 import { useToast, Toast } from "@/components/ui/toast";
 import { useGrades, useUpdateGrade } from "@/lib/api/grades";
+import { useCampuses } from "@/lib/api/campuses";
+import { useActiveCampusFilter } from "@/lib/session";
 import { ApiError } from "@/lib/api-client";
 import { SUBJECT_ICON_TINTS } from "@/lib/subject-icons";
 import type { FeeHead, GradeSubject } from "@/lib/types";
 
 export default function SubjectFeeSetupPage() {
-  const { data: configs = [], isLoading } = useGrades();
+  // Classes (and their subjects/fees) are campus-scoped — switching the
+  // picker re-fetches that campus's own list, and every campus configures
+  // its own from scratch.
+  const campusId = useActiveCampusFilter();
+  const { data: campuses = [] } = useCampuses();
+  const { data: configs = [], isLoading } = useGrades(campusId);
   const updateGrade = useUpdateGrade();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [subjectModal, setSubjectModal] = useState<{ gradeId: string; subject: GradeSubject | null } | null>(null);
   const [feeModal, setFeeModal] = useState<{ gradeId: string; feeHead: FeeHead | null } | null>(null);
   const { toast, showToast, dismiss } = useToast();
+
+  const activeCampusName = campuses.find((c) => c.id === campusId)?.name;
 
   const reportError = (err: unknown, fallback: string) =>
     showToast("Something went wrong", err instanceof ApiError ? err.message : fallback, "critical");
@@ -89,11 +99,27 @@ export default function SubjectFeeSetupPage() {
       <SettingsTabs />
       <PageHeader
         title="Class Wise Subject and Fee Management"
-        description="Configure subjects and fee structures for each grade level."
+        description={
+          activeCampusName
+            ? `Configure subjects and fee structures for each class of ${activeCampusName}. Every campus keeps its own classes, subjects, and fees.`
+            : "Select a campus from the Topbar to configure its classes, subjects, and fee structures — every campus keeps its own."
+        }
       />
 
-      {isLoading ? (
-        <p className="px-6 py-14 text-center text-sm text-muted">Loading grades...</p>
+      {!campusId ? (
+        <EmptyState
+          icon="building"
+          title="No campus selected"
+          description="Pick a campus from the Topbar switcher to manage that campus's classes, subjects, and fees. Each campus's configuration is independent."
+        />
+      ) : isLoading ? (
+        <p className="px-6 py-14 text-center text-sm text-muted">Loading classes...</p>
+      ) : configs.length === 0 ? (
+        <EmptyState
+          icon="book"
+          title="No classes set up for this campus yet"
+          description={`This campus's classes are added from the Classes page. Once a class exists here, its subjects and fee structure can be configured — starting from scratch, independent of every other campus.`}
+        />
       ) : (
         <div className="space-y-4">
           {configs.map((config) => {
@@ -158,7 +184,7 @@ export default function SubjectFeeSetupPage() {
                         </div>
                       ))}
                       {config.subjects.length === 0 && (
-                        <p className="text-sm text-muted sm:col-span-2">No subjects added for this grade yet.</p>
+                        <p className="text-sm text-muted sm:col-span-2">No subjects added for this class yet.</p>
                       )}
                     </div>
 
@@ -170,7 +196,7 @@ export default function SubjectFeeSetupPage() {
                       </Button>
                     </div>
                     {config.feeStructure.length === 0 ? (
-                      <p className="mt-3 text-sm text-muted">No fee heads added for this grade yet.</p>
+                      <p className="mt-3 text-sm text-muted">No fee heads added for this class yet.</p>
                     ) : (
                       <Table className="mt-3">
                         <THead>
