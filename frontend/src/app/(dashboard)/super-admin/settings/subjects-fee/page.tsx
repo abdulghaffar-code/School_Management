@@ -10,6 +10,7 @@ import { Table, THead, Th, Tr, Td } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SubjectModal } from "@/components/features/subject-modal";
 import { FeeHeadModal } from "@/components/features/fee-head-modal";
+import { QuickAddPanel } from "@/components/features/quick-add-subject-fee-panel";
 import { useToast, Toast } from "@/components/ui/toast";
 import { useGrades, useUpdateGrade } from "@/lib/api/grades";
 import { useCampuses } from "@/lib/api/campuses";
@@ -53,6 +54,24 @@ export default function SubjectFeeSetupPage() {
     } catch (err) {
       reportError(err, "Unable to save the subject. Please try again.");
     }
+  };
+
+  /** Quick Add path: append one subject/fee to a class and return — the
+   * panel clears its input for the next entry. Same full-list PATCH as the
+   * modal path (the backend replaces the whole list), just without the
+   * modal open/close cycle per entry. */
+  const quickSaveSubject = async (gradeId: string, subject: { name: string; icon: string }) => {
+    const config = configs.find((c) => c.id === gradeId);
+    if (!config) return;
+    await updateGrade.mutateAsync({ id: gradeId, input: { subjects: [...config.subjects, subject] } });
+    showToast("Subject added", `${subject.name} has been saved.`);
+  };
+
+  const quickSaveFee = async (gradeId: string, feeHead: { label: string; amount: number }) => {
+    const config = configs.find((c) => c.id === gradeId);
+    if (!config) return;
+    await updateGrade.mutateAsync({ id: gradeId, input: { feeHeads: [...config.feeStructure, feeHead] } });
+    showToast("Fee head added", `${feeHead.label} has been saved.`);
   };
 
   const removeSubject = async (gradeId: string, subject: GradeSubject) => {
@@ -113,6 +132,8 @@ export default function SubjectFeeSetupPage() {
           description="Pick a campus from the Topbar switcher to manage that campus's classes, subjects, and fees. Each campus's configuration is independent."
         />
       ) : isLoading ? (
+        /* Quick Add renders below once classes are loaded — it needs the
+           class list to offer the picker. */
         <p className="px-6 py-14 text-center text-sm text-muted">Loading classes...</p>
       ) : configs.length === 0 ? (
         <EmptyState
@@ -122,6 +143,7 @@ export default function SubjectFeeSetupPage() {
         />
       ) : (
         <div className="space-y-4">
+          <QuickAddPanel configs={configs} onSaveSubject={quickSaveSubject} onSaveFee={quickSaveFee} busy={updateGrade.isPending} />
           {configs.map((config) => {
             const expanded = expandedId === config.id;
             const totalFee = config.feeStructure.reduce((sum, fee) => sum + fee.amount, 0);
