@@ -10,6 +10,7 @@ import { Icon } from "@/components/ui/icon";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MasterPeriodModal } from "@/components/features/master-period-modal";
 import { AssignSlotPanel } from "@/components/features/assign-slot-panel";
+import { AssignmentsDropdown } from "@/components/features/assignments-dropdown";
 import { useToast, Toast } from "@/components/ui/toast";
 import {
   useClassSectionsTimetables,
@@ -46,18 +47,9 @@ export default function AcademicSchedulesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [activeEntry, setActiveEntry] = useState<TimetableEntry | null>(null);
   const [day, setDay] = useState<string | null>(null);
-  // Which schedule-version cards have their assignments dropdown expanded.
-  const [expandedVersionIds, setExpandedVersionIds] = useState<Set<string>>(new Set());
+  // Which version card's assignments dropdown is open (one at a time).
+  const [openAssignmentsFor, setOpenAssignmentsFor] = useState<string | null>(null);
   const { toast, showToast, dismiss } = useToast();
-
-  const toggleVersionExpanded = (versionId: string) => {
-    setExpandedVersionIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(versionId)) next.delete(versionId);
-      else next.add(versionId);
-      return next;
-    });
-  };
 
   // The most recently effective version drives the assignment grid — the
   // backend keeps every past version around for history, but there's
@@ -204,7 +196,6 @@ export default function AcademicSchedulesPage() {
                 ),
               }));
             const assignmentCount = assignmentGroups.reduce((sum, group) => sum + group.slots.length, 0);
-            const isExpanded = expandedVersionIds.has(version.id);
             return (
             <Card key={version.id} className="p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -222,20 +213,11 @@ export default function AcademicSchedulesPage() {
                   >
                     {version.scheduleMode === "PER_DAY" ? `Different periods per day — showing ${selectedDay}` : "Same periods every day"}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => toggleVersionExpanded(version.id)}
-                    aria-expanded={isExpanded}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-white px-3 py-1 text-xs font-semibold text-navy-900 hover:bg-slate-50"
-                  >
-                    <Icon name="list-checks" size={12} className="text-muted" />
-                    Assignments ({assignmentCount})
-                    <Icon
-                      name="chevron-down"
-                      size={12}
-                      className={`text-slate-400 transition-transform ${isExpanded ? "rotate-180" : ""}`}
-                    />
-                  </button>
+                  <AssignmentsDropdown
+                    open={openAssignmentsFor === version.id}
+                    onOpenChange={(next) => setOpenAssignmentsFor(next ? version.id : null)}
+                    assignments={{ groups: assignmentGroups, count: assignmentCount }}
+                  />
                 </div>
               </div>
               <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
@@ -252,47 +234,6 @@ export default function AcademicSchedulesPage() {
                   </div>
                 ))}
               </div>
-              {isExpanded && (
-                <div className="mt-4 rounded-lg border border-border bg-slate-50/60 p-4">
-                  {assignmentCount === 0 ? (
-                    <p className="text-sm text-muted">No classes or teachers are assigned to this schedule yet.</p>
-                  ) : (
-                    <div className="space-y-4">
-                      {assignmentGroups.map(({ section, slots }) => (
-                        <div key={section.id}>
-                          <p className="text-sm font-bold text-navy-900">
-                            {section.grade}, Section {section.section}
-                          </p>
-                          <table className="mt-1.5 w-full text-left text-xs">
-                            <thead>
-                              <tr className="text-[11px] uppercase tracking-wide text-muted">
-                                <th className="py-1 pr-4 font-semibold">Day</th>
-                                <th className="py-1 pr-4 font-semibold">Period</th>
-                                <th className="py-1 pr-4 font-semibold">Timing</th>
-                                <th className="py-1 pr-4 font-semibold">Subject</th>
-                                <th className="py-1 font-semibold">Teacher</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {slots.map((slot) => (
-                                <tr key={slot.id} className="border-t border-border">
-                                  <td className="py-1.5 pr-4 text-muted">{slot.day}</td>
-                                  <td className="py-1.5 pr-4 font-semibold text-navy-900">{slot.periodLabel}</td>
-                                  <td className="py-1.5 pr-4 text-muted">
-                                    {slot.start} – {slot.end}
-                                  </td>
-                                  <td className="py-1.5 pr-4 text-navy-900">{slot.subject}</td>
-                                  <td className="py-1.5 text-navy-900">{slot.teacherName}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
             </Card>
             );
           })}
