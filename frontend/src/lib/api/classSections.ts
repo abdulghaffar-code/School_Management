@@ -52,7 +52,10 @@ export function useClassSection(id: string | null) {
 }
 
 export interface ClassSectionInput {
-  gradeId: string;
+  /** Either an existing gradeId, or newGrade to create the grade in the
+   * same request/transaction — the two-request dance (create grade, then
+   * create section) is what made adding a class feel so slow. */
+  gradeId?: string;
   campusId: string;
   section: string;
   subjectFocus?: string;
@@ -61,6 +64,7 @@ export interface ClassSectionInput {
   // directly through this endpoint.
   room?: string;
   capacity?: number;
+  newGrade?: { name: string; shortCode: string; displayOrder?: number };
 }
 
 export function useCreateClassSection() {

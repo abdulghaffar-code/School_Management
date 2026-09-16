@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icon";
-import { useGrades, useCreateGrade } from "@/lib/api/grades";
+import { useGrades } from "@/lib/api/grades";
 import { useCampuses } from "@/lib/api/campuses";
 import { useCreateClassSection } from "@/lib/api/classSections";
 import { ApiError } from "@/lib/api-client";
@@ -73,7 +73,6 @@ export function AddClassModal({
   const activeCampusId = useActiveCampusFilter();
   const { data: campuses = [] } = useCampuses();
   const createClassSection = useCreateClassSection();
-  const createGrade = useCreateGrade();
   const [submitError, setSubmitError] = useState("");
   const {
     register,
@@ -98,19 +97,22 @@ export function AddClassModal({
     try {
       const typedName = values.gradeName.trim();
       const existingGrade = grades.find((g) => g.grade.trim().toLowerCase() === typedName.toLowerCase());
-      const gradeId = existingGrade
-        ? existingGrade.id
-        : (
-            await createGrade.mutateAsync({
-              campusId: values.campusId,
-              name: typedName,
-              shortCode: deriveGradeShortCode(typedName, new Set(grades.map((g) => g.shortCode))),
-              displayOrder: deriveGradeDisplayOrder(typedName, grades),
-            })
-          ).id;
-
+      // ONE request either way — an existing grade references it by id; a
+      // brand-new name travels as newGrade and is created in the same
+      // backend transaction as the section (the old flow awaited a
+      // separate grade-create HTTP call first, which doubled the latency
+      // and left the button half-disabled along the way).
       const section = await createClassSection.mutateAsync({
-        gradeId,
+        ...(existingGrade ? { gradeId: existingGrade.id } : {}),
+        ...(existingGrade
+          ? {}
+          : {
+              newGrade: {
+                name: typedName,
+                shortCode: deriveGradeShortCode(typedName, new Set(grades.map((g) => g.shortCode))),
+                displayOrder: deriveGradeDisplayOrder(typedName, grades),
+              },
+            }),
         campusId: values.campusId,
         section: values.section.trim().toUpperCase(),
         room: values.room || undefined,
@@ -135,7 +137,7 @@ export function AddClassModal({
             Cancel
           </Button>
           <Button onClick={onSubmit} disabled={createClassSection.isPending}>
-            <Icon name="plus" size={15} />
+            <Icon name={createClassSection.isPending ? "loader" : "plus"} size={15} className={createClassSection.isPending ? "animate-spin" : ""} />
             {createClassSection.isPending ? "Creating..." : "Create Class"}
           </Button>
         </>

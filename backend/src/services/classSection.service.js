@@ -76,23 +76,65 @@ async function createClassSection(input, actorUserId, req, campusScope) {
   if (campusScope && input.campusId !== campusScope) {
     throw AppError.forbidden("You cannot create a class in a different campus than your own.");
   }
-  const grade = await prisma.grade.findUnique({ where: { id: input.gradeId } });
-  if (!grade) throw AppError.badRequest("Selected grade does not exist.");
-  if (grade.campusId !== input.campusId) {
-    throw AppError.badRequest("The selected grade belongs to a different campus. Pick or create the grade under this campus.");
+
+  // Inline grade creation: the Add-Class modal sends newGrade (instead of
+  // gradeId) so grade + section are born in ONE request and ONE
+  // transaction, rather than two sequential HTTP round trips — the old
+  // two-request dance is what made adding a class feel so slow. Same
+  // short-code collision bumping as grade.service.js's createGrade.
+  let gradeId = input.gradeId;
+  let gradeShortCode;
+  if (input.newGrade) {
+    const [nameClash, takenCodes] = await Promise.all([
+      prisma.grade.findFirst({
+        where: { campusId: input.campusId, name: { equals: input.newGrade.name, mode: "insensitive" } },
+      }),
+      prisma.grade.findMany({ where: { campusId: input.campusId }, select: { shortCode: true } }),
+    ]);
+    if (nameClash) throw AppError.conflict(`This campus already has a class named "${nameClash.name}". Pick a different name.`);
+
+    const taken = new Set(takenCodes.map((g) => g.shortCode));
+    let shortCode = input.newGrade.shortCode;
+    let suffix = 2;
+    while (taken.has(shortCode)) {
+      shortCode = `${input.newGrade.shortCode}-${suffix}`;
+      suffix += 1;
+    }
+    gradeShortCode = shortCode;
+  } else {
+    const grade = await prisma.grade.findUnique({ where: { id: input.gradeId } });
+    if (!grade) throw AppError.badRequest("Selected grade does not exist.");
+    if (grade.campusId !== input.campusId) {
+      throw AppError.badRequest("The selected grade belongs to a different campus. Pick or create the grade under this campus.");
+    }
+    gradeShortCode = grade.shortCode;
   }
 
-  const section = await prisma.classSection.create({
-    data: {
-      gradeId: input.gradeId,
-      campusId: input.campusId,
-      section: input.section,
-      subjectFocus: input.subjectFocus,
-      room: input.room,
-      capacity: input.capacity,
-      code: grade.shortCode,
-    },
-    include: classSectionInclude,
+  const section = await prisma.$transaction(async (tx) => {
+    if (input.newGrade) {
+      const createdGrade = await tx.grade.create({
+        data: {
+          campusId: input.campusId,
+          name: input.newGrade.name,
+          shortCode: gradeShortCode,
+          displayOrder: input.newGrade.displayOrder ?? 0,
+        },
+      });
+      gradeId = createdGrade.id;
+    }
+
+    return tx.classSection.create({
+      data: {
+        gradeId,
+        campusId: input.campusId,
+        section: input.section,
+        subjectFocus: input.subjectFocus,
+        room: input.room,
+        capacity: input.capacity,
+        code: gradeShortCode,
+      },
+      include: classSectionInclude,
+    });
   });
 
   await writeAuditLog({ actorUserId, action: "CREATE_CLASS_SECTION", entityType: "ClassSection", entityId: section.id, afterData: input, req });
