@@ -17,4 +17,9 @@ const update = asyncHandler(async (req, res) => {
   sendSuccess(res, 200, department);
 });
 
-module.exports = { list, create, update };
+const remove = asyncHandler(async (req, res) => {
+  await departmentService.deleteDepartment(req.params.id, req.user.id, req);
+  sendSuccess(res, 200, { deleted: true });
+});
+
+module.exports = { list, create, update, remove };

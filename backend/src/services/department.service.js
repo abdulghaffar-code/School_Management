@@ -25,14 +25,19 @@ async function listDepartments() {
   return departments.map(serializeDepartment);
 }
 
+async function resolveHeadTeacher(headTeacherId) {
+  const teacher = await prisma.teacher.findUnique({ where: { id: headTeacherId } });
+  if (!teacher) throw AppError.badRequest("Selected head of department does not exist.");
+  // The head must be a real, active teacher — the HOD dropdown used to list
+  // every campus's staff, so another campus's teacher could silently become
+  // this campus's department head.
+  if (teacher.status === "ARCHIVED") throw AppError.badRequest("Selected head of department is archived.");
+  return teacher;
+}
+
 async function createDepartment(input, actorUserId, req) {
   if (input.headTeacherId) {
-    const teacher = await prisma.teacher.findUnique({ where: { id: input.headTeacherId } });
-    if (!teacher) throw AppError.badRequest("Selected head of department does not exist.");
-    // The head must be a real, active teacher at THIS campus — the HOD
-    // dropdown used to list every campus's staff, so another campus's
-    // teacher could silently become this campus's department head.
-    if (teacher.status === "ARCHIVED") throw AppError.badRequest("Selected head of department is archived.");
+    await resolveHeadTeacher(input.headTeacherId);
   }
   const department = await prisma.department.create({ data: input, include: departmentInclude });
   await writeAuditLog({ actorUserId, action: "CREATE_DEPARTMENT", entityType: "Department", entityId: department.id, afterData: input, req });
@@ -43,10 +48,10 @@ async function updateDepartment(id, input, actorUserId, req) {
   const existing = await prisma.department.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound("Department not found.");
 
+  // An explicit null unassigns the head; a new id must pass the same
+  // existence/archived checks as create.
   if (input.headTeacherId) {
-    const teacher = await prisma.teacher.findUnique({ where: { id: input.headTeacherId } });
-    if (!teacher) throw AppError.badRequest("Selected head of department does not exist.");
-    if (teacher.status === "ARCHIVED") throw AppError.badRequest("Selected head of department is archived.");
+    await resolveHeadTeacher(input.headTeacherId);
   }
 
   const department = await prisma.department.update({ where: { id }, data: input, include: departmentInclude });
@@ -54,4 +59,22 @@ async function updateDepartment(id, input, actorUserId, req) {
   return serializeDepartment(department);
 }
 
-module.exports = { listDepartments, createDepartment, updateDepartment, serializeDepartment };
+async function deleteDepartment(id, actorUserId, req) {
+  const existing = await prisma.department.findUnique({ where: { id } });
+  if (!existing) throw AppError.notFound("Department not found.");
+
+  // Teacher.departmentId and Role.departmentId are RESTRICT/SET-NULL
+  // respectively, so a department with staff can only be removed after its
+  // teachers are reassigned. The head link itself is SET NULL — deleting the
+  // department clears it.
+  if (existing._count?.teachers > 0) {
+    throw AppError.conflict(
+      `${existing.name} still has ${existing._count.teachers} active teacher${existing._count.teachers === 1 ? "" : "s"}. Reassign them to another department before deleting.`
+    );
+  }
+
+  await prisma.department.delete({ where: { id } });
+  await writeAuditLog({ actorUserId, action: "DELETE_DEPARTMENT", entityType: "Department", entityId: id, beforeData: existing, req });
+}
+
+module.exports = { listDepartments, createDepartment, updateDepartment, deleteDepartment, serializeDepartment };

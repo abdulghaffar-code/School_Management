@@ -7,6 +7,10 @@ const createDepartmentSchema = z.object({
   description: z.string().trim().min(1, "Description is required."),
 });
 
-const updateDepartmentSchema = createDepartmentSchema.partial();
+// headTeacherId is nullable on update only — sending null unassigns the
+// current head of department, while create simply omits the field.
+const updateDepartmentSchema = createDepartmentSchema.partial().extend({
+  headTeacherId: z.string().trim().min(1).nullable().optional(),
+});
 
 module.exports = { createDepartmentSchema, updateDepartmentSchema };

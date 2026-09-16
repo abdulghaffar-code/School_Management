@@ -166,6 +166,7 @@ export interface Department {
   id: string;
   name: string;
   code: string;
+  headTeacherId?: string | null;
   headName: string;
   headPhotoSeed: string;
   staffCount: number;

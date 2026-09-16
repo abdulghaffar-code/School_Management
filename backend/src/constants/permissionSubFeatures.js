@@ -196,6 +196,7 @@ const PERMISSION_SUB_FEATURES = [
       view: { from: "settings", action: "view" },
       create: { from: "settings", action: "create" },
       edit: { from: "settings", action: "edit" },
+      delete: { from: "settings", action: "delete" },
     },
   },
   {

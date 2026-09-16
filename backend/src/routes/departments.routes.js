@@ -24,5 +24,11 @@ router.patch(
   validate(updateDepartmentSchema),
   departmentController.update,
 );
+router.delete(
+  "/:id",
+  requirePermission("settings", "delete"),
+  requirePermission("settings.departments", "delete"),
+  departmentController.remove,
+);
 
 module.exports = router;

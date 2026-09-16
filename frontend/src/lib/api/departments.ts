@@ -18,6 +18,7 @@ function mapDepartment(d: ApiDepartment): Department {
     id: d.id,
     name: d.name,
     code: d.code,
+    headTeacherId: d.headTeacherId ?? undefined,
     headName: d.headName ?? "Unassigned",
     headPhotoSeed: d.headPhotoSeed ?? d.name,
     staffCount: d.staffCount,
@@ -29,7 +30,7 @@ export interface DepartmentInput {
   name: string;
   code: string;
   description: string;
-  headTeacherId?: string;
+  headTeacherId?: string | null;
 }
 
 async function fetchDepartments(): Promise<Department[]> {
@@ -54,6 +55,14 @@ export function useUpdateDepartment() {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: Partial<DepartmentInput> }) =>
       apiFetch<ApiDepartment>(`/departments/${id}`, { method: "PATCH", body: input }).then(mapDepartment),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["departments"] }),
+  });
+}
+
+export function useDeleteDepartment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiFetch(`/departments/${id}`, { method: "DELETE" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["departments"] }),
   });
 }
