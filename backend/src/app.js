@@ -19,7 +19,12 @@ app.use(cookieParser());
 app.use(requestLogger);
 
 app.get("/health", (req, res) => {
-  res.status(200).json({ success: true, data: { status: "ok" } });
+  // RENDER_GIT_COMMIT (set by Render's build environment) makes it instantly
+  // checkable whether a deploy actually picked up the latest pushed code —
+  // a failed release-phase migration aborts the deploy and leaves the
+  // previous build serving traffic, which once had us debugging "stale
+  // backend" symptoms (bare 404s on brand-new routes) for an hour.
+  res.status(200).json({ success: true, data: { status: "ok", version: process.env.RENDER_GIT_COMMIT ?? null } });
 });
 
 app.use("/api", routes);
