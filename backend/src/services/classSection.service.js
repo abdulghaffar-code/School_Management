@@ -24,6 +24,7 @@ function serializeClassSection(section) {
     capacity: section.capacity,
     code: section.code,
     status: section.status,
+    displayOrder: section.displayOrder,
     studentsEnrolled: section._count?.students ?? 0,
   };
 }
@@ -42,7 +43,9 @@ async function listClassSections(query, campusScope) {
     prisma.classSection.findMany({
       where,
       include: classSectionInclude,
-      orderBy: query.sortBy ? { [query.sortBy]: query.sortDir } : [{ grade: { displayOrder: "asc" } }, { section: "asc" }],
+      // The manual drag order set on the Classes page leads everywhere;
+      // legacy/unsaved rows fall back to the old grade/section order.
+      orderBy: query.sortBy ? { [query.sortBy]: query.sortDir } : [{ displayOrder: "asc" }, { grade: { displayOrder: "asc" } }, { section: "asc" }],
       ...toPrismaPage(query),
     }),
     prisma.classSection.count({ where }),
@@ -123,6 +126,13 @@ async function createClassSection(input, actorUserId, req, campusScope) {
       gradeId = createdGrade.id;
     }
 
+    // New sections sort after every existing one on their campus (legacy
+    // rows were backfilled 0..n, so this keeps "new at the end" stable).
+    const maxOrder = await tx.classSection.aggregate({
+      _max: { displayOrder: true },
+      where: { campusId: input.campusId },
+    });
+
     return tx.classSection.create({
       data: {
         gradeId,
@@ -132,6 +142,7 @@ async function createClassSection(input, actorUserId, req, campusScope) {
         room: input.room,
         capacity: input.capacity,
         code: gradeShortCode,
+        displayOrder: (maxOrder._max.displayOrder ?? -1) + 1,
       },
       include: classSectionInclude,
     });
@@ -207,6 +218,28 @@ async function permanentlyDeleteClassSection(id, actorUser, req, campusScope) {
   });
 }
 
+/** Persists the Classes page's drag-and-drop order campus-wide: every id
+ * gets its position as displayOrder. The ordering is per-campus data, so
+ * every user sees the same sequence in every class list and picker. */
+async function reorderClassSections(orderedIds, actorUserId, req, campusScope) {
+  const ids = [...new Set(orderedIds)];
+  const owned = await prisma.classSection.findMany({
+    where: { id: { in: ids }, ...(campusScope ? { campusId: campusScope } : {}) },
+    select: { id: true },
+  });
+  if (owned.length !== ids.length) {
+    throw AppError.badRequest("One or more classes don't exist in your campus — nothing was reordered.");
+  }
+
+  await prisma.$transaction(async (tx) => {
+    for (const [index, id] of ids.entries()) {
+      await tx.classSection.update({ where: { id }, data: { displayOrder: index } });
+    }
+  });
+
+  await writeAuditLog({ actorUserId, action: "REORDER_CLASS_SECTIONS", entityType: "ClassSection", entityId: null, afterData: { orderedIds: ids }, req });
+}
+
 /** Archive (temporary, reversible "delete") — hides the class from ordinary
  * lists/dropdowns without erasing anything. Unlike the permanent delete
  * above, allowed even with students still enrolled: archiving isn't
@@ -240,6 +273,7 @@ module.exports = {
   getClassSectionById,
   createClassSection,
   updateClassSection,
+  reorderClassSections,
   permanentlyDeleteClassSection,
   archiveClassSection,
   serializeClassSection,

@@ -15,6 +15,7 @@ interface ApiClassSection {
   capacity: number | null;
   code: string;
   status: "ACTIVE" | "ARCHIVED";
+  displayOrder: number;
   studentsEnrolled: number;
 }
 
@@ -33,6 +34,7 @@ function mapSection(s: ApiClassSection): ClassSection {
     code: s.code,
     campusId: s.campusId,
     status: s.status === "ARCHIVED" ? "Archived" : "Active",
+    displayOrder: s.displayOrder,
   };
 }
 
@@ -71,6 +73,16 @@ export function useCreateClassSection() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: ClassSectionInput) => apiFetch<ApiClassSection>("/class-sections", { method: "POST", body: input }).then(mapSection),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["class-sections"] }),
+  });
+}
+
+/** Persists the Classes page's drag-and-drop order — campus-wide data, so
+ * every user (and every class picker site-wide) sees the same sequence. */
+export function useReorderClassSections() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (orderedIds: string[]) => apiFetch("/class-sections/reorder", { method: "POST", body: { orderedIds } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["class-sections"] }),
   });
 }

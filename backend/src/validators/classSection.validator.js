@@ -3,7 +3,11 @@ const { paginationQuerySchema } = require("../utils/pagination");
 
 const createClassSectionSchema = z
   .object({
-    gradeId: z.string().trim().min(1, "Grade is required."),
+    // Either an existing grade's id or a newGrade payload — never both.
+    // gradeId is optional because the Add-Class modal legitimately omits
+    // it when creating a brand-new grade inline; requiring it here made
+    // every fresh-name creation die with a bare "Validation failed."
+    gradeId: z.string().trim().min(1).optional(),
     campusId: z.string().trim().min(1, "Campus is required."),
     section: z.string().trim().min(1).max(2, "Section must be 1-2 characters.").transform((v) => v.toUpperCase()),
     subjectFocus: z.string().trim().optional(),
@@ -12,10 +16,9 @@ const createClassSectionSchema = z
     // manually set.
     room: z.string().trim().optional(),
     capacity: z.coerce.number().int().positive().optional(),
-    // Inline grade creation — the Add-Class modal used to make two
-    // sequential HTTP round trips (create grade, then create section).
-    // When newGrade is present the section is created under a grade
-    // created in the same transaction; gradeId must then be omitted.
+    // Inline grade creation — the Add-Class modal sends newGrade (instead
+    // of gradeId) so the grade is created in the same transaction as the
+    // section, in one HTTP round trip.
     newGrade: z
       .object({
         name: z.string().trim().min(1, "Grade name is required."),
@@ -24,10 +27,18 @@ const createClassSectionSchema = z
       })
       .optional(),
   })
+  .refine((data) => data.gradeId || data.newGrade, {
+    message: "Grade is required.",
+    path: ["gradeId"],
+  })
   .refine((data) => !data.newGrade || !data.gradeId, {
     message: "Send either gradeId or newGrade, not both.",
     path: ["newGrade"],
   });
+
+const reorderClassSectionsSchema = z.object({
+  orderedIds: z.array(z.string().trim().min(1)).min(1, "Nothing to reorder."),
+});
 
 const updateClassSectionSchema = createClassSectionSchema.partial().omit({ gradeId: true, campusId: true });
 
@@ -37,4 +48,4 @@ const listClassSectionsQuerySchema = paginationQuerySchema.extend({
   status: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
 });
 
-module.exports = { createClassSectionSchema, updateClassSectionSchema, listClassSectionsQuerySchema };
+module.exports = { createClassSectionSchema, updateClassSectionSchema, reorderClassSectionsSchema, listClassSectionsQuerySchema };

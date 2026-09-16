@@ -400,6 +400,11 @@ model ClassSection {
   room         String?
   capacity     Int?
   status       ClassSectionStatus @default(ACTIVE)
+  /// Manual ordering within a campus — set by the Classes page's
+  /// drag-and-drop, honoured by every class list and picker site-wide.
+  /// Falls back to grade displayOrder + section when null (legacy rows
+  /// are backfilled by migration).
+  displayOrder Int      @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

@@ -83,6 +83,9 @@ export interface ClassSection {
   code: string;
   campusId: string;
   status: "Active" | "Archived";
+  /** Manual campus-wide ordering (drag-and-drop on the Classes page) —
+   * every class list and picker site-wide follows this sequence. */
+  displayOrder: number;
 }
 
 export interface Student {

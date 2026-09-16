@@ -7,6 +7,7 @@ const { validate } = require("../middleware/validate");
 const {
   createClassSectionSchema,
   updateClassSectionSchema,
+  reorderClassSectionsSchema,
   listClassSectionsQuerySchema,
 } = require("../validators/classSection.validator");
 
@@ -35,6 +36,16 @@ router.patch(
   requirePermission("students.classSections", "edit"),
   validate(updateClassSectionSchema),
   classSectionController.update,
+);
+// Drag-and-drop ordering — registered before "/:id" so "reorder" isn't
+// treated as an id. Edit-level permission: reordering reshuffles every
+// picker but creates/deletes nothing.
+router.post(
+  "/reorder",
+  requirePermission("students", "edit"),
+  requirePermission("students.classSections", "edit"),
+  validate(reorderClassSectionsSchema),
+  classSectionController.reorder,
 );
 router.delete("/:id", requirePermission("students", "delete"), requirePermission("students.classSections", "delete"), classSectionController.remove);
 router.patch(

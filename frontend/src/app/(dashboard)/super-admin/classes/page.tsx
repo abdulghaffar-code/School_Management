@@ -11,7 +11,7 @@ import { Icon } from "@/components/ui/icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AddClassModal } from "@/components/features/add-class-modal";
 import { useToast, Toast } from "@/components/ui/toast";
-import { useClassSections, useArchiveClassSection, useDeleteClassSection } from "@/lib/api/classSections";
+import { useClassSections, useArchiveClassSection, useDeleteClassSection, useReorderClassSections } from "@/lib/api/classSections";
 import { useActiveCampusFilter, useSession } from "@/lib/session";
 import { ApiError } from "@/lib/api-client";
 import { classLabel } from "@/lib/class-label";
@@ -23,22 +23,6 @@ import type { ClassSection } from "@/lib/types";
 const CLASS_CARD_ICON = "book" as const;
 
 type ViewMode = "grid" | "rows";
-
-/** Drag-reorder preference, saved per browser: dragging a class above or
- * below another repositions it live, and the finished order survives
- * reloads. Ordering is a personal viewing preference, not shared school
- * data — reordering here doesn't change anything for anyone else. */
-const CLASS_ORDER_KEY = "classes.classOrder";
-
-function readSavedClassOrder(): string[] | null {
-  try {
-    const raw = localStorage.getItem(CLASS_ORDER_KEY);
-    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
-    return Array.isArray(parsed) ? (parsed as string[]) : null;
-  } catch {
-    return null;
-  }
-}
 
 /** While a drag is active, hovering near the top or bottom viewport edge
  * scrolls the page in that direction — HTML5 drag-and-drop doesn't do this
@@ -79,35 +63,23 @@ export default function ClassesDirectoryPage() {
   const isSuperAdmin = user?.role === "super_admin";
   const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "ARCHIVED">("ACTIVE");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
-  // The dragged card's id while a drag is active; classOrder is the saved
-  // ordering (null = follow the API's grade/section order until the first
-  // drag reshuffles it).
+  // The dragged card's id while a drag is active.
   const [dragId, setDragId] = useState<string | null>(null);
+  // Optimistic local ordering while dragging (ids in display sequence);
+  // null = use the server's order as-is. On drop the order is persisted
+  // campus-wide, so every user and every class picker sees this sequence.
   const [classOrder, setClassOrder] = useState<string[] | null>(null);
   const { data: sections = [], isLoading, isError } = useClassSections({ campusId, status: statusFilter });
   const [modalOpen, setModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ClassSection | null>(null);
   const archiveSection = useArchiveClassSection();
   const deleteSection = useDeleteClassSection();
+  const reorderSections = useReorderClassSections();
   const { toast, showToast, dismiss } = useToast();
   useEdgeAutoScroll(!!dragId);
 
-  // localStorage isn't available during SSR — load the saved order after
-  // mount so server and client markup agree on first paint.
-  useEffect(() => {
-    setClassOrder(readSavedClassOrder());
-  }, []);
-
-  const persistOrder = (order: string[]) => {
-    try {
-      localStorage.setItem(CLASS_ORDER_KEY, JSON.stringify(order));
-    } catch {
-      // Private-browsing storage quota — the order just won't persist.
-    }
-  };
-
-  // Saved order first (ids missing from it keep the API order after the
-  // ranked ones), otherwise the API's grade/section order.
+  // The API already returns classes in the saved displayOrder — this only
+  // applies the in-flight drag arrangement on top of it.
   const orderedSections = useMemo(() => {
     if (!classOrder) return sections;
     const rank = new Map(classOrder.map((id, index) => [id, index]));
@@ -133,17 +105,12 @@ export default function ClassesDirectoryPage() {
   };
 
   const handleDragEnd = () => {
-    if (classOrder) persistOrder(classOrder);
-    setDragId(null);
-  };
-
-  const resetOrder = () => {
-    try {
-      localStorage.removeItem(CLASS_ORDER_KEY);
-    } catch {
-      /* ignore */
+    if (classOrder && classOrder.length > 1) {
+      reorderSections.mutate(classOrder, {
+        onError: (err) => showToast("Could not save the new order", err instanceof ApiError ? err.message : "Please try again.", "critical"),
+      });
     }
-    setClassOrder(null);
+    setDragId(null);
   };
 
   const handleToggleArchive = async (section: ClassSection) => {
@@ -200,11 +167,8 @@ export default function ClassesDirectoryPage() {
         description="Select a class to manage students, fee status, and enrollments"
         actions={
           <div className="flex items-center gap-3">
-            <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "ACTIVE" | "ARCHIVED")} className="sm:max-w-[160px]">
-              <option value="ACTIVE">Active</option>
-              <option value="ARCHIVED">Archived</option>
-            </Select>
-            {/* Boxes (grid) vs rows (list) view toggle. */}
+            {/* Boxes (grid) vs rows (list) view toggle — sits left of the
+                Active/Archived filter. */}
             <div className="flex overflow-hidden rounded-lg border border-border" role="group" aria-label="View mode">
               <button
                 type="button"
@@ -225,6 +189,10 @@ export default function ClassesDirectoryPage() {
                 <Icon name="list-checks" size={15} />
               </button>
             </div>
+            <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "ACTIVE" | "ARCHIVED")} className="sm:max-w-[160px]">
+              <option value="ACTIVE">Active</option>
+              <option value="ARCHIVED">Archived</option>
+            </Select>
             <Button onClick={() => setModalOpen(true)}>
               <Icon name="plus" size={15} />
               Add New Class
@@ -241,12 +209,7 @@ export default function ClassesDirectoryPage() {
       {sections.length > 1 && (
         <p className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-muted">
           <Icon name="pin" size={12} />
-          Drag any class above or below another to rearrange it — the order is saved on this device.
-          {classOrder && (
-            <button type="button" className="font-semibold text-brand-600 hover:text-brand-700" onClick={resetOrder}>
-              Reset order
-            </button>
-          )}
+          Drag any class above or below another to rearrange it — the order is saved for everyone and followed across the site.
         </p>
       )}
 
