@@ -21,10 +21,19 @@ function serializeGrade(grade) {
 }
 
 /** Finds an existing Subject by name (case-sensitive, matching the unique
- * constraint) or creates it — avoids duplicate subject rows across grades. */
+ * constraint) or creates it — avoids duplicate subject rows across grades.
+ * An existing row's icon is synced too: Subject rows are shared by every
+ * grade that teaches the subject, and without this an icon edit on an
+ * already-existing subject silently never took effect (the icon was only
+ * ever written at creation time). */
 async function findOrCreateSubject(tx, { name, icon }) {
   const existing = await tx.subject.findUnique({ where: { name } });
-  if (existing) return existing;
+  if (existing) {
+    if (icon && existing.icon !== icon) {
+      return tx.subject.update({ where: { id: existing.id }, data: { icon } });
+    }
+    return existing;
+  }
   return tx.subject.create({ data: { name, icon } });
 }
 
