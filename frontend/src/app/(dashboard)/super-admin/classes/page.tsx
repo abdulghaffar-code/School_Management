@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
@@ -24,14 +24,17 @@ const CLASS_CARD_ICON = "book" as const;
 
 type ViewMode = "grid" | "rows";
 
-/** Which class sits at the top of the directory. Local-only (per browser),
- * since ordering is a personal viewing preference, not shared school data —
- * dragging a class up here doesn't move it for anyone else. */
-const PINNED_CLASS_KEY = "classes.pinnedClassId";
+/** Drag-reorder preference, saved per browser: dragging a class above or
+ * below another repositions it live, and the finished order survives
+ * reloads. Ordering is a personal viewing preference, not shared school
+ * data — reordering here doesn't change anything for anyone else. */
+const CLASS_ORDER_KEY = "classes.classOrder";
 
-function readPinnedClassId(): string | null {
+function readSavedClassOrder(): string[] | null {
   try {
-    return localStorage.getItem(PINNED_CLASS_KEY);
+    const raw = localStorage.getItem(CLASS_ORDER_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    return Array.isArray(parsed) ? (parsed as string[]) : null;
   } catch {
     return null;
   }
@@ -43,11 +46,11 @@ export default function ClassesDirectoryPage() {
   const isSuperAdmin = user?.role === "super_admin";
   const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "ARCHIVED">("ACTIVE");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
-  // Drag-and-drop reorder: the dragged card's id while a drag is active,
-  // plus whether the current pointer would land on the top slot — used to
-  // highlight the drop target.
+  // The dragged card's id while a drag is active; classOrder is the saved
+  // ordering (null = follow the API's grade/section order until the first
+  // drag reshuffles it).
   const [dragId, setDragId] = useState<string | null>(null);
-  const [pinnedClassId, setPinnedClassId] = useState<string | null>(null);
+  const [classOrder, setClassOrder] = useState<string[] | null>(null);
   const { data: sections = [], isLoading, isError } = useClassSections({ campusId, status: statusFilter });
   const [modalOpen, setModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ClassSection | null>(null);
@@ -55,31 +58,59 @@ export default function ClassesDirectoryPage() {
   const deleteSection = useDeleteClassSection();
   const { toast, showToast, dismiss } = useToast();
 
-  // Load the saved pinned class after mount — localStorage isn't available
-  // during SSR, and reading it in state's initializer would desync the
-  // server-rendered markup from the client's.
-  useMemo(() => {
-    setPinnedClassId(readPinnedClassId());
+  // localStorage isn't available during SSR — load the saved order after
+  // mount so server and client markup agree on first paint.
+  useEffect(() => {
+    setClassOrder(readSavedClassOrder());
   }, []);
 
-  const pinClass = (id: string) => {
-    setPinnedClassId(id);
+  const persistOrder = (order: string[]) => {
     try {
-      localStorage.setItem(PINNED_CLASS_KEY, id);
+      localStorage.setItem(CLASS_ORDER_KEY, JSON.stringify(order));
     } catch {
-      // Private-browsing storage quota — the pin just won't persist.
+      // Private-browsing storage quota — the order just won't persist.
     }
   };
 
-  // The pinned class always leads; everything else keeps the API's
-  // grade/section order. A pinned class that's filtered out (archived,
-  // other campus) simply doesn't render at the top.
+  // Saved order first (ids missing from it keep the API order after the
+  // ranked ones), otherwise the API's grade/section order.
   const orderedSections = useMemo(() => {
-    if (!pinnedClassId) return sections;
-    const pinned = sections.filter((s) => s.id === pinnedClassId);
-    const rest = sections.filter((s) => s.id !== pinnedClassId);
-    return [...pinned, ...rest];
-  }, [sections, pinnedClassId]);
+    if (!classOrder) return sections;
+    const rank = new Map(classOrder.map((id, index) => [id, index]));
+    return [...sections].sort((a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+  }, [sections, classOrder]);
+
+  /** Live reorder while dragging: hovering another card moves the dragged
+   * class to that card's slot immediately — up means up, down means down —
+   * so the list is already in its final arrangement at drop time. */
+  const handleDragOverCard = (event: React.DragEvent, targetId: string) => {
+    if (!dragId || dragId === targetId) return;
+    event.preventDefault();
+    setClassOrder((prev) => {
+      const current = prev ?? sections.map((s) => s.id);
+      const from = current.indexOf(dragId);
+      const to = current.indexOf(targetId);
+      if (from === -1 || to === -1 || from === to) return prev;
+      const next = [...current];
+      next.splice(from, 1);
+      next.splice(to, 0, dragId);
+      return next;
+    });
+  };
+
+  const handleDragEnd = () => {
+    if (classOrder) persistOrder(classOrder);
+    setDragId(null);
+  };
+
+  const resetOrder = () => {
+    try {
+      localStorage.removeItem(CLASS_ORDER_KEY);
+    } catch {
+      /* ignore */
+    }
+    setClassOrder(null);
+  };
 
   const handleToggleArchive = async (section: ClassSection) => {
     try {
@@ -99,13 +130,6 @@ export default function ClassesDirectoryPage() {
       showToast("Class permanently deleted", `${classLabel(section.grade, section.section)} has been removed.`);
     } catch (err) {
       showToast("Could not delete this class", err instanceof ApiError ? err.message : "Please try again.", "critical");
-    }
-  };
-
-  const handleDropOnTop = () => {
-    if (dragId) {
-      pinClass(dragId);
-      setDragId(null);
     }
   };
 
@@ -180,58 +204,28 @@ export default function ClassesDirectoryPage() {
       {!isLoading && !isError && sections.length === 0 && (
         <p className="px-6 py-14 text-center text-sm text-muted">No {statusFilter === "ARCHIVED" ? "archived" : "active"} classes found.</p>
       )}
-      {sections.length > 0 && (
-        <p className="mb-4 flex items-center gap-1.5 text-xs text-muted">
+      {sections.length > 1 && (
+        <p className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-muted">
           <Icon name="pin" size={12} />
-          Drag any class to the top to pin it first — or click
-          <button type="button" className="font-semibold text-brand-600 hover:text-brand-700" onClick={() => pinnedClassId && pinClass(pinnedClassId)}>
-            unpin
-          </button>
-          {pinnedClassId && (
-            <>
-              {" "}
-              (currently pinned: {orderedSections[0] ? classLabel(orderedSections[0].grade, orderedSections[0].section) : ""})
-              <button
-                type="button"
-                className="font-semibold text-brand-600 hover:text-brand-700"
-                onClick={() => {
-                  try {
-                    localStorage.removeItem(PINNED_CLASS_KEY);
-                  } catch {
-                    /* ignore */
-                  }
-                  setPinnedClassId(null);
-                }}
-              >
-                clear pin
-              </button>
-            </>
+          Drag any class above or below another to rearrange it — the order is saved on this device.
+          {classOrder && (
+            <button type="button" className="font-semibold text-brand-600 hover:text-brand-700" onClick={resetOrder}>
+              Reset order
+            </button>
           )}
         </p>
       )}
 
       {viewMode === "grid" ? (
         <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
-          {/* The top slot accepts a dragged card — dropping here pins that
-              class to the top of the directory. */}
-          <div
-            onDragOver={(e) => {
-              if (dragId) e.preventDefault();
-            }}
-            onDrop={handleDropOnTop}
-            className={`flex min-h-[120px] items-center justify-center rounded-xl border-2 border-dashed text-center text-xs font-medium transition-colors ${
-              dragId ? "border-brand-400 bg-brand-50/60 text-brand-700" : "border-border text-muted"
-            }`}
-          >
-            {dragId ? "Drop here to pin this class first" : "Drag a class here to pin it first"}
-          </div>
           {orderedSections.map((section) => (
             <Card
               key={section.id}
               draggable
               onDragStart={() => setDragId(section.id)}
-              onDragEnd={() => setDragId(null)}
-              className={`cursor-grab p-6 active:cursor-grabbing ${dragId === section.id ? "opacity-50" : ""} ${pinnedClassId === section.id ? "ring-2 ring-brand-400" : ""}`}
+              onDragOver={(e) => handleDragOverCard(e, section.id)}
+              onDragEnd={handleDragEnd}
+              className={`cursor-grab p-6 active:cursor-grabbing ${dragId === section.id ? "opacity-50" : ""}`}
             >
               <div className="flex items-start justify-between">
                 <span className="inline-flex h-11 w-11 items-center justify-center rounded-lg bg-slate-100 text-navy-900">
@@ -263,27 +257,16 @@ export default function ClassesDirectoryPage() {
         </div>
       ) : (
         <Card className="overflow-hidden">
-          {/* Row view's header cell doubles as the pin drop target. */}
-          <div
-            onDragOver={(e) => {
-              if (dragId) e.preventDefault();
-            }}
-            onDrop={handleDropOnTop}
-            className={`border-b border-border px-5 py-2.5 text-xs font-medium transition-colors ${
-              dragId ? "bg-brand-50 text-brand-700" : "bg-slate-50 text-muted"
-            }`}
-          >
-            {dragId ? "Drop here to pin this class first" : "Drag a class row onto this bar to pin it first"}
-          </div>
           {orderedSections.map((section) => (
             <div
               key={section.id}
               draggable
               onDragStart={() => setDragId(section.id)}
-              onDragEnd={() => setDragId(null)}
+              onDragOver={(e) => handleDragOverCard(e, section.id)}
+              onDragEnd={handleDragEnd}
               className={`flex flex-wrap items-center gap-4 border-b border-border px-5 py-4 last:border-0 ${
                 dragId === section.id ? "opacity-50" : ""
-              } ${pinnedClassId === section.id ? "bg-brand-50/40" : ""}`}
+              }`}
             >
               <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-navy-900">
                 <Icon name={CLASS_CARD_ICON} size={18} />
