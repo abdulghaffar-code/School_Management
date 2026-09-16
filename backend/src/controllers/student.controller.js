@@ -29,6 +29,11 @@ const archive = asyncHandler(async (req, res) => {
   sendSuccess(res, 200, student);
 });
 
+const unarchive = asyncHandler(async (req, res) => {
+  const student = await studentService.unarchiveStudent(req.params.id, req.user.id, req, req.campusScope);
+  sendSuccess(res, 200, student);
+});
+
 const migrate = asyncHandler(async (req, res) => {
   const students = await studentService.migrateStudents(req.body.studentIds, req.body.targetClassSectionId, req.user.id, req, req.campusScope);
   sendSuccess(res, 200, students);
@@ -100,6 +105,7 @@ module.exports = {
   create,
   update,
   archive,
+  unarchive,
   migrate,
   migrateBatch,
   transferCampus,

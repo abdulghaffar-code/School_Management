@@ -194,6 +194,16 @@ export function useArchiveStudent() {
   });
 }
 
+/** Reverse of archive — reactivates a graduated/transferred/archived
+ * student (and reinstates their suspended portal login). */
+export function useUnarchiveStudent() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiFetch<ApiStudent>(`/students/${id}/unarchive`, { method: "PATCH" }).then(mapStudent),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["students"] }),
+  });
+}
+
 export interface StudentDeletionSummary {
   name: string;
   displayId: string;

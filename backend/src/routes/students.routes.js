@@ -53,6 +53,7 @@ router.post(
 );
 router.patch("/:id", requirePermission("students", "edit"), validate(updateStudentSchema), studentController.update);
 router.patch("/:id/archive", requirePermission("students", "delete"), validate(archiveStudentSchema), studentController.archive);
+router.patch("/:id/unarchive", requirePermission("students", "edit"), studentController.unarchive);
 router.put("/:id/fee-override", requirePermission("fee", "edit"), validate(feeOverrideSchema), studentController.setFeeOverride);
 // Route-level permission gate stays for consistency with every other route
 // here, but the real "only Super Admin" authorization is the explicit

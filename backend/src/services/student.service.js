@@ -507,6 +507,38 @@ async function archiveStudent(id, { status, reason }, actorUserId, req, campusSc
   return serializeStudent(student);
 }
 
+/** Reverse of archiveStudent — reactivates a graduated/transferred/
+ * archived student: status back to ACTIVE, archivedAt/Reason cleared, and
+ * their suspended portal login reinstated with a token bump so any
+ * suspended session dies. The permanent-delete path stays the one and only
+ * way to erase a left student; this just undoes an archive. */
+async function unarchiveStudent(id, actorUserId, req, campusScope) {
+  const existing = await prisma.student.findUnique({ where: { id } });
+  if (!existing) throw AppError.notFound("Student not found.");
+  assertInCampusScope(existing, campusScope, "Student");
+  if (existing.status === "ACTIVE") throw AppError.badRequest("This student is already active.");
+
+  // Their class section may have been deleted or archived while they were
+  // away — reactivation would otherwise strand them on a dead class.
+  const classSection = await prisma.classSection.findUnique({ where: { id: existing.classSectionId } });
+  if (!classSection || classSection.status !== "ACTIVE") {
+    throw AppError.conflict("This student's old class no longer exists or is archived. Move them to a class first via Class Migration.");
+  }
+
+  const student = await prisma.student.update({
+    where: { id },
+    data: { status: "ACTIVE", archivedAt: null, archivedReason: null },
+    include: studentInclude,
+  });
+
+  if (existing.userId) {
+    await prisma.user.update({ where: { id: existing.userId }, data: { status: "ACTIVE", tokenVersion: { increment: 1 } } });
+  }
+
+  await writeAuditLog({ actorUserId, action: "UNARCHIVE_STUDENT", entityType: "Student", entityId: id, beforeData: { status: existing.status }, req });
+  return serializeStudent(student);
+}
+
 /** Both getDeletionSummary and permanentlyDeleteStudent are restricted to
  * the literal Super Admin role — not just any role a "students:delete"
  * permission happens to be granted to, and not isCrossCampus in general
@@ -702,6 +734,7 @@ module.exports = {
   migrateStudentsBatch,
   transferStudentCampus,
   archiveStudent,
+  unarchiveStudent,
   getDeletionSummary,
   permanentlyDeleteStudent,
   getEffectiveFee,

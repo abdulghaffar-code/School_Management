@@ -17,7 +17,7 @@ import { StudentEditModal } from "@/components/features/student-edit-modal";
 import { PermanentlyDeleteStudentModal } from "@/components/features/permanently-delete-student-modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast, Toast } from "@/components/ui/toast";
-import { useStudents, useArchiveStudent } from "@/lib/api/students";
+import { useStudents, useArchiveStudent, useUnarchiveStudent } from "@/lib/api/students";
 import { useClassSections } from "@/lib/api/classSections";
 import { ApiError } from "@/lib/api-client";
 import { useActiveCampusFilter, useSession } from "@/lib/session";
@@ -51,6 +51,7 @@ export default function StudentsDirectoryPage() {
   const { data: studentList = [], isLoading, isError } = useStudents({ campusId, status: STATUS_FILTER_TO_API[statusFilter] });
   const { data: classSections = [] } = useClassSections({ campusId });
   const archiveStudent = useArchiveStudent();
+  const unarchiveStudent = useUnarchiveStudent();
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("all");
   const [feeFilter, setFeeFilter] = useState("all");
@@ -85,6 +86,18 @@ export default function StudentsDirectoryPage() {
       showToast("Student archived", `${student.name} has been removed from the active directory.`);
     } catch (err) {
       showToast("Something went wrong", err instanceof ApiError ? err.message : "Please try again.", "critical");
+    }
+  };
+
+  /** Reinstates a graduated/transferred/archived student back to active
+   * enrollment (and their portal login) — the reverse of the suspend/
+   * archive action. */
+  const reinstateStudent = async (student: Student) => {
+    try {
+      await unarchiveStudent.mutateAsync(student.id);
+      showToast("Student reinstated", `${student.name} is active again.`);
+    } catch (err) {
+      showToast("Could not reinstate this student", err instanceof ApiError ? err.message : "Please try again.", "critical");
     }
   };
 
@@ -226,16 +239,27 @@ export default function StudentsDirectoryPage() {
                             <Icon name="trash" size={16} />
                           </button>
                         ) : (
-                          isSuperAdmin && (
+                          <>
                             <button
                               type="button"
-                              aria-label={`Permanently delete ${student.name}`}
-                              disabled={!can(access, "students", "delete")} onClick={() => setPermanentDeleteTarget(student)}
-                              className="hover:text-critical"
+                              aria-label={`Reinstate ${student.name}`}
+                              disabled={!can(access, "students", "edit") || unarchiveStudent.isPending}
+                              onClick={() => reinstateStudent(student)}
+                              className="hover:text-good"
                             >
-                              <Icon name="trash" size={16} />
+                              <Icon name="refresh" size={16} />
                             </button>
-                          )
+                            {isSuperAdmin && (
+                              <button
+                                type="button"
+                                aria-label={`Permanently delete ${student.name}`}
+                                disabled={!can(access, "students", "delete")} onClick={() => setPermanentDeleteTarget(student)}
+                                className="hover:text-critical"
+                              >
+                                <Icon name="trash" size={16} />
+                              </button>
+                            )}
+                          </>
                         )}
                       </span>
                     </Td>

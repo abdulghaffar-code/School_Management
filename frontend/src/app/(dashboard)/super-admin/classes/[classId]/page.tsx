@@ -16,7 +16,8 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ProfileTabs } from "@/components/features/profile-header";
 import { AddStudentModal } from "@/components/features/add-student-modal";
 import { useClassSection, useArchiveClassSection, useDeleteClassSection } from "@/lib/api/classSections";
-import { useStudents } from "@/lib/api/students";
+import { useStudents, useArchiveStudent } from "@/lib/api/students";
+import { useAccess, can } from "@/lib/access";
 import { useCampuses } from "@/lib/api/campuses";
 import { useGrades } from "@/lib/api/grades";
 import { useClassTimetable } from "@/lib/api/timetable";
@@ -27,7 +28,17 @@ import { ALL_WEEKDAYS, timeToMinutes } from "@/lib/period-schedule";
 import { classLabel } from "@/lib/class-label";
 import type { ClassSection, Student } from "@/lib/types";
 
-function RosterRow({ student, spotlight }: { student: Student; spotlight: boolean }) {
+function RosterRow({
+  student,
+  spotlight,
+  canDelete,
+  onSuspend,
+}: {
+  student: Student;
+  spotlight: boolean;
+  canDelete: boolean;
+  onSuspend: (student: Student) => void;
+}) {
   const [highlighted, setHighlighted] = useState(spotlight);
   const rowRef = useRef<HTMLTableRowElement>(null);
 
@@ -55,9 +66,23 @@ function RosterRow({ student, spotlight }: { student: Student; spotlight: boolea
         </Badge>
       </Td>
       <Td className="text-right">
-        <Link href={`/super-admin/students/${student.id}`} className="text-sm font-semibold text-brand-600 hover:text-brand-700">
-          View Details
-        </Link>
+        <span className="inline-flex items-center justify-end gap-3">
+          <Link href={`/super-admin/students/${student.id}`} className="text-sm font-semibold text-brand-600 hover:text-brand-700">
+            View Details
+          </Link>
+          {canDelete && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-critical hover:bg-critical/5"
+              onClick={() => onSuspend(student)}
+              aria-label={`Suspend ${student.name}`}
+            >
+              <Icon name="lock" size={13} />
+              Suspend
+            </Button>
+          )}
+        </span>
       </Td>
     </Tr>
   );
@@ -239,6 +264,7 @@ function ClassTimetableTab({ classId }: { classId: string }) {
 
 function ClassRosterContent({ classId }: { classId: string }) {
   const router = useRouter();
+  const { data: access } = useAccess();
   const { data: section, isLoading } = useClassSection(classId);
   const { data: rosterList = [] } = useStudents({ classSectionId: classId });
   const searchParams = useSearchParams();
@@ -247,12 +273,26 @@ function ClassRosterContent({ classId }: { classId: string }) {
   const [unpaidOnly, setUnpaidOnly] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [suspendTarget, setSuspendTarget] = useState<Student | null>(null);
   const [activeTab, setActiveTab] = useState<"students" | "timetable">("students");
   const { user } = useSession();
   const isSuperAdmin = user?.role === "super_admin";
   const archiveSection = useArchiveClassSection();
   const deleteSection = useDeleteClassSection();
+  const archiveStudent = useArchiveStudent();
   const { toast, showToast, dismiss } = useToast();
+
+  /** "Suspend" = archive with ARCHIVED status: hides the student from
+   * active rosters and suspends their portal login, but nothing is erased
+   * — they can be reinstated later from the Students Directory. */
+  const handleSuspend = async (student: Student) => {
+    try {
+      await archiveStudent.mutateAsync({ id: student.id, status: "ARCHIVED" });
+      showToast("Student suspended", `${student.name} has been removed from active rosters. You can reinstate them from the Students Directory.`);
+    } catch (err) {
+      showToast("Could not suspend this student", err instanceof ApiError ? err.message : "Please try again.", "critical");
+    }
+  };
 
   const handleToggleArchive = async () => {
     if (!section) return;
@@ -393,7 +433,13 @@ function ClassRosterContent({ classId }: { classId: string }) {
                   </THead>
                   <tbody>
                     {roster.map((student) => (
-                      <RosterRow key={student.id} student={student} spotlight={student.id === highlightId} />
+                      <RosterRow
+                        key={student.id}
+                        student={student}
+                        spotlight={student.id === highlightId}
+                        canDelete={isSuperAdmin || can(access, "students", "delete")}
+                        onSuspend={setSuspendTarget}
+                      />
                     ))}
                   </tbody>
                 </Table>
@@ -422,6 +468,18 @@ function ClassRosterContent({ classId }: { classId: string }) {
         title="Permanently delete class section"
         description={`This cannot be undone. ${classLabel(section.grade, section.section)} can only be deleted while completely empty — no students (of any status), timetable slots, or attendance history.`}
         confirmLabel="Delete Permanently"
+      />
+      <ConfirmDialog
+        open={!!suspendTarget}
+        onClose={() => setSuspendTarget(null)}
+        onConfirm={() => suspendTarget && handleSuspend(suspendTarget)}
+        title="Suspend student"
+        description={
+          suspendTarget
+            ? `${suspendTarget.name} will be removed from active rosters and their portal login will be suspended. Nothing is erased — they can be reinstated later from the Students Directory.`
+            : undefined
+        }
+        confirmLabel="Suspend Student"
       />
       <Toast toast={toast} onDismiss={dismiss} />
     </div>
