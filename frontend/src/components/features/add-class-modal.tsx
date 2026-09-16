@@ -24,25 +24,26 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
-/** Derives a unique-ish Grade.shortCode from a freely typed grade name —
- * "Grade 9" → "G9" (matches the seeded convention), anything else → its
- * word initials plus a short random suffix so two different custom names
- * (e.g. "Nursery" vs "Nursery B") don't collide on the DB's unique
- * constraint. Exact duplicate names are caught earlier by reusing the
- * existing grade instead of creating a new one. */
-function deriveGradeShortCode(name: string): string {
+/** Derives a Grade.shortCode from a freely typed grade name — "Grade 9" →
+ * "G9" (matches the seeded convention), anything else → its first letters
+ * plus digits ("Class 1" → "C1"). Then appends -2, -3, … until it doesn't
+ * collide with a shortCode this campus's grades already use ("Class 1"
+ * typed into a campus that has "Grade 1" yields "C1", not the conflicting
+ * "G1"; a second "Class 1" section reuses the existing grade instead of
+ * ever reaching this point). Mirrors the backend's collision-safe
+ * deriveGradeShortCode in bulkImport.service.js. */
+function deriveGradeShortCode(name: string, existingCodes: Set<string>): string {
   const digits = name.match(/\d+/)?.[0];
-  if (digits) return `G${digits}`;
-  const initials = name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase()
-    .slice(0, 3);
-  const suffix = Math.random().toString(36).slice(2, 4).toUpperCase();
-  return `${initials || "GR"}${suffix}`;
+  const letters = name.replace(/[^a-zA-Z]/g, "");
+  const base = digits ? `${(letters[0] || "G").toUpperCase()}${digits}` : letters.slice(0, 3).toUpperCase() || "GRD";
+
+  let candidate = base;
+  let suffix = 2;
+  while (existingCodes.has(candidate)) {
+    candidate = `${base}-${suffix}`;
+    suffix += 1;
+  }
+  return candidate;
 }
 
 /** New custom grades sort after every existing one by default (or by their
@@ -103,7 +104,7 @@ export function AddClassModal({
             await createGrade.mutateAsync({
               campusId: values.campusId,
               name: typedName,
-              shortCode: deriveGradeShortCode(typedName),
+              shortCode: deriveGradeShortCode(typedName, new Set(grades.map((g) => g.shortCode))),
               displayOrder: deriveGradeDisplayOrder(typedName, grades),
             })
           ).id;

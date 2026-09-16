@@ -13,7 +13,7 @@ interface ApiGrade {
 }
 
 function mapGrade(g: ApiGrade): GradeSubjectFeeConfig {
-  return { id: g.id, campusId: g.campusId, grade: g.grade, displayOrder: g.displayOrder, subjects: g.subjects, feeStructure: g.feeStructure };
+  return { id: g.id, campusId: g.campusId, grade: g.grade, shortCode: g.shortCode, displayOrder: g.displayOrder, subjects: g.subjects, feeStructure: g.feeStructure };
 }
 
 /** Grades (class names, subjects, fee structures) are campus-scoped —

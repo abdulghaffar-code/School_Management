@@ -157,6 +157,9 @@ export interface GradeSubjectFeeConfig {
    * campus. */
   campusId: string;
   grade: string;
+  /** Campus-unique class code ("G9"), shown as a badge on class cards —
+   * also what new grades' auto-derived codes must avoid colliding with. */
+  shortCode: string;
   displayOrder: number;
   subjects: GradeSubject[];
   feeStructure: FeeHead[];

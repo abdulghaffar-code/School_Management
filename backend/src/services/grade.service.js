@@ -63,11 +63,24 @@ async function createGrade(input, actorUserId, req, campusScope) {
   const grade = await prisma.$transaction(async (tx) => {
     const clash = await tx.grade.findFirst({ where: { campusId, name: { equals: input.name, mode: "insensitive" } } });
     if (clash) throw AppError.conflict(`This campus already has a class named "${clash.name}". Pick a different name.`);
-    const codeClash = await tx.grade.findFirst({ where: { campusId, shortCode: input.shortCode } });
-    if (codeClash) throw AppError.conflict(`This campus already uses the short code "${codeClash.shortCode}". Pick a different one.`);
+
+    // The frontend derives the short code, but it can only see the grades
+    // already loaded in its list — a stale list (or a concurrent creation)
+    // would hand us a colliding code. Rather than rejecting the whole
+    // create over a machine-generated suffix the user never typed, bump it
+    // (-2, -3, …) until unique within the campus, mirroring
+    // bulkImport.service.js's deriveGradeShortCode. The name-clash check
+    // above stays a hard error — a duplicated NAME is always a user mistake.
+    const takenCodes = new Set((await tx.grade.findMany({ where: { campusId }, select: { shortCode: true } })).map((g) => g.shortCode));
+    let shortCode = input.shortCode;
+    let suffix = 2;
+    while (takenCodes.has(shortCode)) {
+      shortCode = `${input.shortCode}-${suffix}`;
+      suffix += 1;
+    }
 
     const created = await tx.grade.create({
-      data: { campusId, name: input.name, shortCode: input.shortCode, displayOrder: input.displayOrder },
+      data: { campusId, name: input.name, shortCode, displayOrder: input.displayOrder },
     });
 
     for (const [index, head] of input.feeHeads.entries()) {
