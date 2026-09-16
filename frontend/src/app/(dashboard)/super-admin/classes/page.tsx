@@ -40,6 +40,39 @@ function readSavedClassOrder(): string[] | null {
   }
 }
 
+/** While a drag is active, hovering near the top or bottom viewport edge
+ * scrolls the page in that direction — HTML5 drag-and-drop doesn't do this
+ * on its own, so a long class list was unreachable mid-drag (you couldn't
+ * carry a box/row to classes that were off-screen). */
+function useEdgeAutoScroll(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    let raf = 0;
+    let lastClientY = 0;
+    const EDGE = 90; // px from the edge where scrolling starts
+    const MAX_SPEED = 18; // px per frame at the very edge
+    const onDragOver = (event: DragEvent) => {
+      lastClientY = event.clientY;
+    };
+    const tick = () => {
+      const distanceToTop = lastClientY;
+      const distanceToBottom = window.innerHeight - lastClientY;
+      if (distanceToTop < EDGE) {
+        window.scrollBy(0, -MAX_SPEED * (1 - distanceToTop / EDGE));
+      } else if (distanceToBottom < EDGE) {
+        window.scrollBy(0, MAX_SPEED * (1 - distanceToBottom / EDGE));
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    document.addEventListener("dragover", onDragOver);
+    raf = requestAnimationFrame(tick);
+    return () => {
+      document.removeEventListener("dragover", onDragOver);
+      cancelAnimationFrame(raf);
+    };
+  }, [active]);
+}
+
 export default function ClassesDirectoryPage() {
   const campusId = useActiveCampusFilter();
   const { user } = useSession();
@@ -57,6 +90,7 @@ export default function ClassesDirectoryPage() {
   const archiveSection = useArchiveClassSection();
   const deleteSection = useDeleteClassSection();
   const { toast, showToast, dismiss } = useToast();
+  useEdgeAutoScroll(!!dragId);
 
   // localStorage isn't available during SSR — load the saved order after
   // mount so server and client markup agree on first paint.
