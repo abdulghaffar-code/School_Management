@@ -513,7 +513,10 @@ function ClassRosterContent({ classId }: { classId: string }) {
         onClose={() => setDeleteConfirmOpen(false)}
         onConfirm={handleDelete}
         title="Permanently delete class section"
-        description={`This cannot be undone. ${classLabel(section.grade, section.section)} can only be deleted while completely empty — no students (of any status), timetable slots, or attendance history.`}
+        description={`This cannot be undone. Deleting ${classLabel(
+          section.grade,
+          section.section,
+        )} also permanently deletes every student still in it — including suspended or graduated ones — along with their fees, invoices, and attendance. Timetable slots and attendance rows left over from past transfers are cleaned up too. Transfer anyone you want to keep first.`}
         confirmLabel="Delete Permanently"
       />
       <ConfirmDialog

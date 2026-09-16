@@ -176,12 +176,15 @@ async function updateClassSection(id, input, actorUserId, req, campusScope) {
 
 /**
  * Genuinely, irreversibly deletes a class section — Super-Admin-only
- * (mirrors student/campus permanent-delete precedent), and only when it's
- * completely empty. Guards on ALL students (any status — a graduated or
- * archived student still holds a required, non-cascading classSectionId
- * FK), plus TimetableSlot and StudentAttendance rows, since none of these
- * cascade on delete — without this broader check, a raw Prisma FK
- * violation would surface as an unhandled 500 instead of a clean message.
+ * (mirrors student/campus permanent-delete precedent). Everything pointing
+ * at the class is cleaned up in one transaction, because none of the
+ * relevant FKs cascade: Student.classSectionId, StudentAttendance
+ * .classSectionId, and TimetableSlot.classSectionId are all required.
+ * Students of ANY status go with it (active, suspended/archived,
+ * graduated), each through the exact cleanup the Students page's permanent
+ * delete performs — suspending a student never detaches them from their
+ * class (their Restore depends on the pointer), so "suspend, then delete
+ * the class" is the normal path this exists to support.
  */
 async function permanentlyDeleteClassSection(id, actorUser, req, campusScope) {
   if (actorUser.role.shortCode !== "super_admin") {
@@ -192,28 +195,72 @@ async function permanentlyDeleteClassSection(id, actorUser, req, campusScope) {
   if (!existing) throw AppError.notFound("Class section not found.");
   // Super-Admin-only doesn't exempt a campus-scoped admin from their own
   // campus boundary — they still can't delete another campus's class.
-  assertInCampusScope(existing, campusScope, "Class section");
+  assertInCampusScope(existing, campusScope, "Class section");  const students = await prisma.student.findMany({
+    where: { classSectionId: id },
+    select: { id: true, name: true, campusId: true },
+    orderBy: { name: "asc" },
+  });
 
-  const [studentCount, timetableSlotCount, attendanceCount] = await Promise.all([
-    prisma.student.count({ where: { classSectionId: id } }),
-    prisma.timetableSlot.count({ where: { classSectionId: id } }),
-    prisma.studentAttendance.count({ where: { classSectionId: id } }),
-  ]);
-  const blockers = [];
-  if (studentCount > 0) blockers.push(`${studentCount} student(s) (including any graduated/archived)`);
-  if (timetableSlotCount > 0) blockers.push(`${timetableSlotCount} timetable slot(s)`);
-  if (attendanceCount > 0) blockers.push(`${attendanceCount} attendance record(s)`);
-  if (blockers.length > 0) {
-    throw AppError.conflict(`This class section still has ${blockers.join(", ")}. Remove or transfer these before permanently deleting it.`);
+  await prisma.$transaction(async (tx) => {
+    // Timetable slots first — they don't cascade, and the section delete
+    // at the end would FK-fail with any left behind.
+    await tx.timetableSlot.deleteMany({ where: { classSectionId: id } });
+
+    for (const student of students) {
+      const [transactions, invoices] = await Promise.all([
+        tx.feeTransaction.findMany({ where: { studentId: student.id }, select: { id: true } }),
+        tx.feeInvoice.findMany({ where: { studentId: student.id }, select: { id: true } }),
+      ]);
+      const transactionIds = transactions.map((t) => t.id);
+      const invoiceIds = invoices.map((i) => i.id);
+
+      // Detach (never delete) rows that reference the student only in
+      // passing — identical to permanentlyDeleteStudent.
+      await tx.activityLogEntry.updateMany({ where: { relatedStudentId: student.id }, data: { relatedStudentId: null } });
+      if (transactionIds.length > 0) {
+        await tx.activityLogEntry.updateMany({ where: { relatedTransactionId: { in: transactionIds } }, data: { relatedTransactionId: null } });
+      }
+      await tx.file.updateMany({ where: { relatedStudentId: student.id }, data: { relatedStudentId: null } });
+      await tx.contactMessage.updateMany({ where: { aboutStudentId: student.id }, data: { aboutStudentId: null } });
+
+      // FeeInvoicePayment is the one join table with no cascade defined on
+      // either side — must be cleared explicitly before its parents go.
+      if (transactionIds.length > 0 || invoiceIds.length > 0) {
+        await tx.feeInvoicePayment.deleteMany({
+          where: { OR: [{ transactionId: { in: transactionIds } }, { invoiceId: { in: invoiceIds } }] },
+        });
+      }
+
+      await tx.feeTransaction.deleteMany({ where: { studentId: student.id } }); // FeeTransactionItem cascades
+      await tx.feeInvoice.deleteMany({ where: { studentId: student.id } }); // FeeInvoiceItem cascades
+      await tx.studentAttendance.deleteMany({ where: { studentId: student.id } });
+      await tx.student.delete({ where: { id: student.id } }); // StudentFeeOverrideHead cascades
+    }
+
+    // Attendance rows can outlive their student's membership (a campus
+    // transfer leaves them pointing at the old class), so sweep whatever
+    // still references this section before it goes.
+    await tx.studentAttendance.deleteMany({ where: { classSectionId: id } });
+
+    await tx.classSection.delete({ where: { id } });
+  });
+
+  for (const student of students) {
+    await writeAuditLog({
+      actorUserId: actorUser.id,
+      action: "PERMANENTLY_DELETE_STUDENT",
+      entityType: "Student",
+      entityId: student.id,
+      beforeData: { name: student.name, campusId: student.campusId, deletedWithClassSectionId: id },
+      req,
+    });
   }
-
-  await prisma.classSection.delete({ where: { id } });
   await writeAuditLog({
     actorUserId: actorUser.id,
     action: "PERMANENTLY_DELETE_CLASS_SECTION",
     entityType: "ClassSection",
     entityId: id,
-    beforeData: { grade: existing.gradeId, section: existing.section, campusId: existing.campusId },
+    beforeData: { grade: existing.gradeId, section: existing.section, campusId: existing.campusId, studentsRemoved: students.map((s) => s.name) },
     req,
   });
 }
