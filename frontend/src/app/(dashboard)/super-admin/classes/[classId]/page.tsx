@@ -10,7 +10,7 @@ import { Badge, feeStatusTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Toggle } from "@/components/ui/form";
 import { Avatar } from "@/components/ui/avatar";
-import { Icon } from "@/components/ui/icon";
+import { Icon, type IconName } from "@/components/ui/icon";
 import { Table, THead, Th, Tr, Td } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ProfileTabs } from "@/components/features/profile-header";
@@ -25,6 +25,7 @@ import { useToast, Toast } from "@/components/ui/toast";
 import { useSession } from "@/lib/session";
 import { ApiError } from "@/lib/api-client";
 import { ALL_WEEKDAYS, timeToMinutes } from "@/lib/period-schedule";
+import { SUBJECT_ICON_TINTS } from "@/lib/subject-icons";
 import { classLabel } from "@/lib/class-label";
 import type { ClassSection, Student } from "@/lib/types";
 
@@ -106,93 +107,139 @@ function ClassInfoHeader({ section }: { section: ClassSection }) {
   const feeStructure = grade?.feeStructure ?? [];
   const monthlyTotal = feeStructure.reduce((sum, item) => sum + item.amount, 0);
 
-  const metaFields: { label: string; value: ReactNode }[] = [
+  const capacityText = section.capacity ? String(section.capacity) : "—";
+  const utilization = section.capacity ? Math.min(100, Math.round((section.studentsEnrolled / section.capacity) * 100)) : null;
+
+  // Quick facts rendered as icon chips in the header — scan-friendly
+  // key stats instead of a flat label:value grid.
+  const quickFacts: { icon: "user-check" | "users" | "building" | "pin" | "layers"; label: string; value: ReactNode }[] = [
     {
-      label: "Homeroom Teacher",
+      icon: "user-check",
+      label: "Homeroom",
       value: section.teacherId ? (
-        <Link href={`/super-admin/teachers/${section.teacherId}`} className="text-brand-600 hover:text-brand-700">
+        <Link href={`/super-admin/teachers/${section.teacherId}`} className="font-semibold text-brand-600 hover:text-brand-700">
           {section.teacherName}
         </Link>
       ) : (
-        <span className="text-muted">Unassigned</span>
+        <span className="font-semibold text-muted">Unassigned</span>
       ),
     },
-    { label: "Campus", value: campus?.name ?? "—" },
-    { label: "Room", value: section.room ?? "—" },
-    { label: "Capacity", value: section.capacity ? String(section.capacity) : "—" },
-    { label: "Students Enrolled", value: String(section.studentsEnrolled) },
+    { icon: "users", label: "Enrolled", value: <span className="font-semibold">{section.studentsEnrolled}{section.capacity ? ` of ${section.capacity}` : ""}</span> },
+    { icon: "building", label: "Campus", value: <span className="font-semibold">{campus?.name ?? "—"}</span> },
+    { icon: "pin", label: "Room", value: <span className="font-semibold">{section.room ?? "—"}</span> },
+    { icon: "layers", label: "Capacity", value: <span className="font-semibold">{capacityText}</span> },
   ];
-  if (section.subjectFocus) metaFields.push({ label: "Subject Focus", value: section.subjectFocus });
 
   return (
-    <Card className="mb-5 p-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="text-xl font-extrabold text-navy-900">{classLabel(section.grade, section.section)}</p>
-        <Badge tone={section.status === "Active" ? "good" : "neutral"} dot>
-          {section.status}
-        </Badge>
-      </div>
-
-      <div className="mt-5 grid grid-cols-2 gap-5 border-t border-border pt-5 sm:grid-cols-3 lg:grid-cols-5">
-        {metaFields.map((field) => (
-          <div key={field.label}>
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted">{field.label}</p>
-            <p className="mt-1 text-sm font-semibold text-navy-900">{field.value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="mt-5 border-t border-border pt-5">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Subjects</p>
-        {subjects.length === 0 ? (
-          <p className="text-sm text-muted">
-            {grade?.grade ?? "This grade"} has no subjects configured yet.{" "}
-            <Link href="/super-admin/settings/subjects-fee" className="font-semibold text-brand-600 hover:text-brand-700">
-              Add subjects
-            </Link>
-            .
-          </p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {subjects.map((subject) => (
-              <Badge key={subject.id} tone="info">
-                {subject.icon ? `${subject.icon} ` : ""}
-                {subject.name}
+    <div className="mb-5 space-y-5">
+      {/* Hero header — campus banner style with the class identity and its
+          headline stats, replacing the flat label grid. */}
+      <Card className="overflow-hidden">
+        <div className="relative flex items-center gap-4 bg-brand-50/70 px-6 py-5">
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white text-navy-900 shadow-sm">
+            <Icon name="book" size={26} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <p className="text-xl font-extrabold text-navy-900">{classLabel(section.grade, section.section)}</p>
+              <Badge tone={section.status === "Active" ? "good" : "neutral"} dot>
+                {section.status}
               </Badge>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="mt-5 border-t border-border pt-5">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Fee Structure</p>
-        {feeStructure.length === 0 ? (
-          <p className="text-sm text-muted">
-            {grade?.grade ?? "This grade"} has no fee heads configured yet.{" "}
-            <Link href="/super-admin/settings/subjects-fee" className="font-semibold text-brand-600 hover:text-brand-700">
-              Configure fee
-            </Link>
-            .
-          </p>
-        ) : (
-          <div className="overflow-hidden rounded-lg border border-border">
-            {feeStructure.map((item, index) => (
-              <div
-                key={item.id}
-                className={`flex items-center justify-between px-4 py-2.5 text-sm ${index > 0 ? "border-t border-dashed border-border" : ""}`}
-              >
-                <span className="text-navy-900">{item.label}</span>
-                <span className="font-medium text-navy-900">PKR {item.amount.toFixed(2)}</span>
-              </div>
-            ))}
-            <div className="flex items-center justify-between border-t border-border bg-brand-50 px-4 py-2.5">
-              <span className="text-sm font-bold text-navy-900">Monthly Total</span>
-              <span className="text-sm font-bold text-navy-900">PKR {monthlyTotal.toFixed(2)}</span>
             </div>
+            {section.subjectFocus && <p className="mt-0.5 text-sm text-muted">{section.subjectFocus}</p>}
           </div>
-        )}
+          {utilization !== null && (
+            <div className="hidden shrink-0 text-right sm:block">
+              <p className="text-2xl font-extrabold leading-none text-navy-900">{utilization}%</p>
+              <p className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-muted">seats filled</p>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-5">
+          {quickFacts.map((fact) => (
+            <div key={fact.label} className="flex items-start gap-2.5 bg-white px-4 py-3.5">
+              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+                <Icon name={fact.icon} size={14} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[11px] font-semibold uppercase tracking-wide text-muted">{fact.label}</span>
+                <span className="block truncate text-sm text-navy-900">{fact.value}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* Subjects + Fee side by side on wide screens. */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Card className="flex flex-col p-6">
+          <div className="flex items-center justify-between">
+            <p className="flex items-center gap-2 text-sm font-bold text-navy-900">
+              <Icon name="book" size={15} className="text-brand-600" />
+              Subjects
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-muted">{subjects.length}</span>
+            </p>
+            <Link href="/super-admin/settings/subjects-fee" className="text-xs font-semibold text-brand-600 hover:text-brand-700">
+              Manage
+            </Link>
+          </div>
+          {subjects.length === 0 ? (
+            <p className="mt-4 rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
+              {grade?.grade ?? "This grade"} has no subjects configured yet.
+            </p>
+          ) : (
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              {subjects.map((subject) => (
+                <div key={subject.id} className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2">
+                  <span
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                      SUBJECT_ICON_TINTS[subject.icon] ?? "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    <Icon name={subject.icon as IconName} size={15} />
+                  </span>
+                  <span className="truncate text-sm font-medium text-navy-900">{subject.name}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card className="flex flex-col p-6">
+          <div className="flex items-center justify-between">
+            <p className="flex items-center gap-2 text-sm font-bold text-navy-900">
+              <Icon name="wallet" size={15} className="text-brand-600" />
+              Fee Structure
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-muted">{feeStructure.length}</span>
+            </p>
+            <Link href="/super-admin/settings/subjects-fee" className="text-xs font-semibold text-brand-600 hover:text-brand-700">
+              Manage
+            </Link>
+          </div>
+          {feeStructure.length === 0 ? (
+            <p className="mt-4 rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
+              {grade?.grade ?? "This grade"} has no fee heads configured yet.
+            </p>
+          ) : (
+            <>
+              <div className="mt-4 flex-1 space-y-1">
+                {feeStructure.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between rounded-lg px-3 py-2 text-sm odd:bg-slate-50">
+                    <span className="text-navy-900">{item.label}</span>
+                    <span className="font-semibold tabular-nums text-navy-900">PKR {item.amount.toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4 flex items-center justify-between rounded-xl bg-navy-900 px-4 py-3">
+                <span className="text-sm font-bold text-white">Monthly Total</span>
+                <span className="text-base font-extrabold tabular-nums text-white">PKR {monthlyTotal.toLocaleString()}</span>
+              </div>
+            </>
+          )}
+        </Card>
       </div>
-    </Card>
+    </div>
   );
 }
 

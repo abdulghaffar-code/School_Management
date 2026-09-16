@@ -228,7 +228,6 @@ export default function ClassesDirectoryPage() {
                 <span className="inline-flex h-11 w-11 items-center justify-center rounded-lg bg-slate-100 text-navy-900">
                   <Icon name={CLASS_CARD_ICON} size={20} />
                 </span>
-                <Icon name="pin" size={14} className="text-slate-300" aria-hidden />
               </div>
               <p className="mt-4 text-lg font-bold text-navy-900">{classLabel(section.grade, section.section)}</p>
               {section.subjectFocus && <p className="text-sm text-muted">{section.subjectFocus}</p>}
