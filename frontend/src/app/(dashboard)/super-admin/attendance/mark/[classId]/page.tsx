@@ -20,6 +20,7 @@ import { useToast, Toast } from "@/components/ui/toast";
 import { useClassSection } from "@/lib/api/classSections";
 import { useStudents } from "@/lib/api/students";
 import { useClassAttendance, useMarkStudentAttendance } from "@/lib/api/attendance";
+import { classLabel } from "@/lib/class-label";
 import { useHolidays } from "@/lib/api/holidays";
 import { useWorkingDays } from "@/lib/api/timetable";
 import { ApiError } from "@/lib/api-client";
@@ -133,11 +134,11 @@ export default function ManageAttendancePage({ params }: { params: Promise<{ cla
             </Link>
             <Icon name="chevron-right" size={13} />
             <span className="font-semibold text-navy-900">
-              {section.grade}, Section {section.section}
+              {classLabel(section.grade, section.section)}
             </span>
           </span>
         }
-        title={`Mark Attendance — ${section.grade}, Section ${section.section}`}
+        title={`Mark Attendance — ${classLabel(section.grade, section.section)}`}
         description="Pick any date — this year or a past one — to record or correct that day's attendance for this class."
         showBack
       />

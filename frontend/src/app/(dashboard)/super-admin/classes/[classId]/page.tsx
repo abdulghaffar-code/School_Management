@@ -24,6 +24,7 @@ import { useToast, Toast } from "@/components/ui/toast";
 import { useSession } from "@/lib/session";
 import { ApiError } from "@/lib/api-client";
 import { ALL_WEEKDAYS, timeToMinutes } from "@/lib/period-schedule";
+import { classLabel } from "@/lib/class-label";
 import type { ClassSection, Student } from "@/lib/types";
 
 function RosterRow({ student, spotlight }: { student: Student; spotlight: boolean }) {
@@ -101,10 +102,7 @@ function ClassInfoHeader({ section }: { section: ClassSection }) {
   return (
     <Card className="mb-5 p-6">
       <div className="flex flex-wrap items-center gap-3">
-        <p className="text-xl font-extrabold text-navy-900">
-          {section.grade}, Section {section.section}
-        </p>
-        <Badge tone="info">{section.code}</Badge>
+        <p className="text-xl font-extrabold text-navy-900">{classLabel(section.grade, section.section)}</p>
         <Badge tone={section.status === "Active" ? "good" : "neutral"} dot>
           {section.status}
         </Badge>
@@ -262,7 +260,7 @@ function ClassRosterContent({ classId }: { classId: string }) {
       const updated = await archiveSection.mutateAsync(section.id);
       showToast(
         updated.status === "Archived" ? "Class archived" : "Class restored",
-        `${section.grade}, Section ${section.section} is now ${updated.status.toLowerCase()}.`,
+        `${classLabel(section.grade, section.section)} is now ${updated.status.toLowerCase()}.`,
       );
     } catch (err) {
       showToast("Something went wrong", err instanceof ApiError ? err.message : "Please try again.", "critical");
@@ -273,7 +271,7 @@ function ClassRosterContent({ classId }: { classId: string }) {
     if (!section) return;
     try {
       await deleteSection.mutateAsync(section.id);
-      showToast("Class permanently deleted", `${section.grade}, Section ${section.section} has been removed.`);
+      showToast("Class permanently deleted", `${classLabel(section.grade, section.section)} has been removed.`);
       router.push("/super-admin/classes");
     } catch (err) {
       showToast("Could not delete this class", err instanceof ApiError ? err.message : "Please try again.", "critical");
@@ -317,12 +315,10 @@ function ClassRosterContent({ classId }: { classId: string }) {
               Classes
             </Link>
             <Icon name="chevron-right" size={13} />
-            <span className="font-semibold text-navy-900">
-              {section.grade}, Section {section.section}
-            </span>
+            <span className="font-semibold text-navy-900">{classLabel(section.grade, section.section)}</span>
           </span>
         }
-        title={`${section.grade}, Section ${section.section}`}
+        title={classLabel(section.grade, section.section)}
         description="Homeroom, subjects, schedule, and enrolled students for this class."
         showBack
         actions={
@@ -416,7 +412,7 @@ function ClassRosterContent({ classId }: { classId: string }) {
         onClose={() => setModalOpen(false)}
         section={section}
         onEnrolled={(student) => {
-          showToast("Student enrolled", `${student.name} has been added to ${section.grade}, Section ${section.section}.`);
+          showToast("Student enrolled", `${student.name} has been added to ${classLabel(section.grade, section.section)}.`);
         }}
       />
       <ConfirmDialog
@@ -424,7 +420,7 @@ function ClassRosterContent({ classId }: { classId: string }) {
         onClose={() => setDeleteConfirmOpen(false)}
         onConfirm={handleDelete}
         title="Permanently delete class section"
-        description={`This cannot be undone. ${section.grade}, Section ${section.section} can only be deleted while completely empty — no students (of any status), timetable slots, or attendance history.`}
+        description={`This cannot be undone. ${classLabel(section.grade, section.section)} can only be deleted while completely empty — no students (of any status), timetable slots, or attendance history.`}
         confirmLabel="Delete Permanently"
       />
       <Toast toast={toast} onDismiss={dismiss} />

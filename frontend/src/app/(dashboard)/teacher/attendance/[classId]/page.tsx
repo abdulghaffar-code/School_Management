@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { AttendanceStatusButtons, type AttendanceStatus, toApiStatus, fromApiStatus } from "@/components/features/attendance-status-buttons";
 import { useToast, Toast } from "@/components/ui/toast";
 import { useClassSection } from "@/lib/api/classSections";
+import { classLabel } from "@/lib/class-label";
 import { useStudents } from "@/lib/api/students";
 import { useMyTeacherRecord } from "@/lib/api/teachers";
 import { useClassAttendance, useMarkStudentAttendance } from "@/lib/api/attendance";
@@ -121,7 +122,7 @@ export default function TeacherMarkAttendancePage({ params }: { params: Promise<
   if (profile && section.teacherId !== profile.id) {
     return (
       <div>
-        <PageHeader title={`${section.grade}, Section ${section.section}`} description="This is not your homeroom class." />
+        <PageHeader title={classLabel(section.grade, section.section)} description="This is not your homeroom class." />
         <EmptyState
           icon="calendar-check"
           title="Not your homeroom class"
@@ -145,12 +146,10 @@ export default function TeacherMarkAttendancePage({ params }: { params: Promise<
               Attendance
             </Link>
             <Icon name="chevron-right" size={13} />
-            <span className="font-semibold text-navy-900">
-              {section.grade}, Section {section.section}
-            </span>
+            <span className="font-semibold text-navy-900">{classLabel(section.grade, section.section)}</span>
           </span>
         }
-        title={`Mark Attendance — ${section.grade}, Section ${section.section}`}
+        title={`Mark Attendance — ${classLabel(section.grade, section.section)}`}
         description="Today is freely editable. Pick a past date to review it — only a Super Admin can change it."
         showBack
       />

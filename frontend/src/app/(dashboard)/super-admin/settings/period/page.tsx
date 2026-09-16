@@ -22,6 +22,7 @@ import { useClassSections } from "@/lib/api/classSections";
 import { useActiveCampusFilter } from "@/lib/session";
 import { ApiError } from "@/lib/api-client";
 import { ALL_WEEKDAYS, formatMonthYear, parseMonthYear, timeToMinutes } from "@/lib/period-schedule";
+import { classLabel as formatClassLabel } from "@/lib/class-label";
 import type { PeriodSlot, TimetableEntry } from "@/lib/types";
 
 const WORKING_DAY_PRESETS = [
@@ -45,7 +46,18 @@ export default function AcademicSchedulesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [activeEntry, setActiveEntry] = useState<TimetableEntry | null>(null);
   const [day, setDay] = useState<string | null>(null);
+  // Which schedule-version cards have their assignments dropdown expanded.
+  const [expandedVersionIds, setExpandedVersionIds] = useState<Set<string>>(new Set());
   const { toast, showToast, dismiss } = useToast();
+
+  const toggleVersionExpanded = (versionId: string) => {
+    setExpandedVersionIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(versionId)) next.delete(versionId);
+      else next.add(versionId);
+      return next;
+    });
+  };
 
   // The most recently effective version drives the assignment grid — the
   // backend keeps every past version around for history, but there's
@@ -175,7 +187,25 @@ export default function AcademicSchedulesPage() {
         />
       ) : (
         <div className="space-y-4">
-          {versions.map((version) => (
+          {versions.map((version) => {
+            // Every class's assigned slots that belong to THIS version —
+            // grouped per class, ordered by weekday then start time, so the
+            // dropdown reads like a tidy weekly roster.
+            const assignmentGroups = sections
+              .map((section, sectionIndex) => ({
+                section,
+                slots: (timetableQueries[sectionIndex]?.data ?? []).filter((slot) => slot.versionId === version.id),
+              }))
+              .filter((group) => group.slots.length > 0)
+              .map((group) => ({
+                ...group,
+                slots: [...group.slots].sort(
+                  (a, b) => ALL_WEEKDAYS.indexOf(a.day) - ALL_WEEKDAYS.indexOf(b.day) || timeToMinutes(a.start) - timeToMinutes(b.start),
+                ),
+              }));
+            const assignmentCount = assignmentGroups.reduce((sum, group) => sum + group.slots.length, 0);
+            const isExpanded = expandedVersionIds.has(version.id);
+            return (
             <Card key={version.id} className="p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-sm font-bold text-navy-900">
@@ -184,13 +214,29 @@ export default function AcademicSchedulesPage() {
                     <span className="ml-2 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">Active</span>
                   )}
                 </p>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                    version.scheduleMode === "PER_DAY" ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-muted"
-                  }`}
-                >
-                  {version.scheduleMode === "PER_DAY" ? `Different periods per day — showing ${selectedDay}` : "Same periods every day"}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                      version.scheduleMode === "PER_DAY" ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-muted"
+                    }`}
+                  >
+                    {version.scheduleMode === "PER_DAY" ? `Different periods per day — showing ${selectedDay}` : "Same periods every day"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => toggleVersionExpanded(version.id)}
+                    aria-expanded={isExpanded}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-white px-3 py-1 text-xs font-semibold text-navy-900 hover:bg-slate-50"
+                  >
+                    <Icon name="list-checks" size={12} className="text-muted" />
+                    Assignments ({assignmentCount})
+                    <Icon
+                      name="chevron-down"
+                      size={12}
+                      className={`text-slate-400 transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                    />
+                  </button>
+                </div>
               </div>
               <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
                 {periodsForDay(version).map((period) => (
@@ -206,8 +252,50 @@ export default function AcademicSchedulesPage() {
                   </div>
                 ))}
               </div>
+              {isExpanded && (
+                <div className="mt-4 rounded-lg border border-border bg-slate-50/60 p-4">
+                  {assignmentCount === 0 ? (
+                    <p className="text-sm text-muted">No classes or teachers are assigned to this schedule yet.</p>
+                  ) : (
+                    <div className="space-y-4">
+                      {assignmentGroups.map(({ section, slots }) => (
+                        <div key={section.id}>
+                          <p className="text-sm font-bold text-navy-900">
+                            {section.grade}, Section {section.section}
+                          </p>
+                          <table className="mt-1.5 w-full text-left text-xs">
+                            <thead>
+                              <tr className="text-[11px] uppercase tracking-wide text-muted">
+                                <th className="py-1 pr-4 font-semibold">Day</th>
+                                <th className="py-1 pr-4 font-semibold">Period</th>
+                                <th className="py-1 pr-4 font-semibold">Timing</th>
+                                <th className="py-1 pr-4 font-semibold">Subject</th>
+                                <th className="py-1 font-semibold">Teacher</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {slots.map((slot) => (
+                                <tr key={slot.id} className="border-t border-border">
+                                  <td className="py-1.5 pr-4 text-muted">{slot.day}</td>
+                                  <td className="py-1.5 pr-4 font-semibold text-navy-900">{slot.periodLabel}</td>
+                                  <td className="py-1.5 pr-4 text-muted">
+                                    {slot.start} – {slot.end}
+                                  </td>
+                                  <td className="py-1.5 pr-4 text-navy-900">{slot.subject}</td>
+                                  <td className="py-1.5 text-navy-900">{slot.teacherName}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </Card>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -236,7 +324,7 @@ export default function AcademicSchedulesPage() {
               </thead>
               <tbody>
                 {sections.map((section, sectionIndex) => {
-                  const classLabel = `${section.grade}, Section ${section.section}`;
+                  const classLabel = formatClassLabel(section.grade, section.section);
                   const classSlots = timetableQueries[sectionIndex]?.data ?? [];
                   const daySlots = classSlots.filter((s) => s.versionId === activeVersion.id && s.day === selectedDay);
                   let periodNumber = 0;

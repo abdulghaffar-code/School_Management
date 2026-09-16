@@ -12,6 +12,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Icon } from "@/components/ui/icon";
 import { CredentialsModal, type CredentialAccount } from "@/components/ui/credentials-modal";
 import { useCampuses } from "@/lib/api/campuses";
+import { classLabel } from "@/lib/class-label";
 import { useClassSections } from "@/lib/api/classSections";
 import { useGrades } from "@/lib/api/grades";
 import { useCreateStudent, useSetFeeOverride } from "@/lib/api/students";
@@ -278,7 +279,7 @@ export function AddStudentModal({
               </Field>
               <Field label="Class or Grade" required>
                 {section ? (
-                  <Input disabled value={`${section.grade}, Section ${section.section}`} icon="lock" />
+                  <Input disabled value={classLabel(section.grade, section.section)} icon="lock" />
                 ) : (
                   <>
                     <Select defaultValue="" {...register("classId")}>

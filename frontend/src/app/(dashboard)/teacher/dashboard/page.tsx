@@ -11,6 +11,7 @@ import { useMyTeacherRecord } from "@/lib/api/teachers";
 import { useClassSections } from "@/lib/api/classSections";
 import { useTeacherTimetable } from "@/lib/api/timetable";
 import { useTeacherAttendanceSummary } from "@/lib/api/attendance";
+import { classLabel } from "@/lib/class-label";
 
 const TODAY_NAME = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"][new Date().getDay()];
 
@@ -63,7 +64,7 @@ export default function TeacherDashboardPage() {
                     </span>
                     <div>
                       <p className="text-sm font-semibold text-navy-900">
-                        {section ? `${section.grade}, Section ${section.section}` : period.subject}
+                        {section ? classLabel(section.grade, section.section) : period.subject}
                       </p>
                       <p className="text-xs text-muted">
                         {period.start} to {period.end}
