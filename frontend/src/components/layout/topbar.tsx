@@ -46,6 +46,11 @@ export function Topbar({
     if (campusId === (campus?.id ?? null)) return;
     try {
       await switchCampus.mutateAsync(campusId);
+      // A genuine full reload makes the switch unmistakable — every
+      // campus-scoped query refetches from scratch against the new active
+      // campus and the Topbar badge confirms it, instead of half-stale
+      // client state quietly persisting across the switch.
+      window.location.reload();
     } catch {
       // Best-effort — the badge simply won't change if this fails; no
       // dedicated error UI here since it's a low-stakes convenience switch.

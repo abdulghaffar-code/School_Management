@@ -19,3 +19,7 @@ yarn-error.log*
 
 # misc tooling
 .playwright-mcp/
+
+# generated files / temp tooling
+EWE-Students-Import-Template.xlsx
+.tmp-verify/
