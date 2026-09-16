@@ -266,7 +266,7 @@ export default function ClassesDirectoryPage() {
               onDragEnd={handleDragEnd}
               className={`flex flex-wrap items-center gap-4 border-b border-border px-5 py-4 last:border-0 ${
                 dragId === section.id ? "opacity-50" : ""
-              }`}
+              } cursor-grab active:cursor-grabbing`}
             >
               <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-navy-900">
                 <Icon name={CLASS_CARD_ICON} size={18} />
