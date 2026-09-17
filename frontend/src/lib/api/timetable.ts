@@ -55,9 +55,24 @@ function mapSlot(s: ApiTimetableSlot): WeeklyTimetableSlot & { id: string; versi
 }
 
 export function useClassTimetable(classSectionId: string) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ["timetable", "class", classSectionId],
-    queryFn: () => apiFetch<ApiTimetableSlot[]>(`/timetable/class-sections/${classSectionId}`).then((rows) => rows.map(mapSlot)),
+    queryFn: async () => {
+      const [rows, versions] = await Promise.all([
+        apiFetch<ApiTimetableSlot[]>(`/timetable/class-sections/${classSectionId}`),
+        // Versions may 403 for roles without academic-schedules access —
+        // degrade to "no version filter" rather than failing the whole
+        // timetable fetch.
+        queryClient.ensureQueryData({ queryKey: ["period-schedule-versions"], queryFn: fetchPeriodScheduleVersions }).catch(() => []),
+      ]);
+      // Only the currently-effective schedule version is "the" timetable.
+      // Superseded versions stay in the DB as history, and surfacing their
+      // slots too rendered a class TWO "P1" cards — one per version — with
+      // overlapping times (e.g. 08:00–08:45 AND 08:30–09:15).
+      const activeVersionId = versions[versions.length - 1]?.id;
+      return rows.map(mapSlot).filter((s) => !activeVersionId || s.versionId === activeVersionId);
+    },
     enabled: !!classSectionId,
   });
 }
@@ -74,9 +89,18 @@ export function useClassSectionsTimetables(classSectionIds: string[]) {
 }
 
 export function useTeacherTimetable(teacherId: string) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ["timetable", "teacher", teacherId],
-    queryFn: () => apiFetch<ApiTimetableSlot[]>(`/timetable/teachers/${teacherId}`).then((rows) => rows.map(mapSlot)),
+    queryFn: async () => {
+      const [rows, versions] = await Promise.all([
+        apiFetch<ApiTimetableSlot[]>(`/timetable/teachers/${teacherId}`),
+        // Same tolerant versions fetch as useClassTimetable above.
+        queryClient.ensureQueryData({ queryKey: ["period-schedule-versions"], queryFn: fetchPeriodScheduleVersions }).catch(() => []),
+      ]);
+      const activeVersionId = versions[versions.length - 1]?.id;
+      return rows.map(mapSlot).filter((s) => !activeVersionId || s.versionId === activeVersionId);
+    },
     enabled: !!teacherId,
   });
 }
@@ -118,10 +142,18 @@ function mapVersion(v: ApiPeriodScheduleVersion) {
   };
 }
 
+/** Shared by usePeriodScheduleVersions and the class/teacher timetable
+ * hooks — the latter need the version list to know which schedule version
+ * is currently in effect, and ensureQueryData reuses this same cache entry
+ * instead of double-fetching. */
+async function fetchPeriodScheduleVersions() {
+  return apiFetch<ApiPeriodScheduleVersion[]>("/timetable/period-schedule-versions").then((rows) => rows.map(mapVersion));
+}
+
 export function usePeriodScheduleVersions() {
   return useQuery({
     queryKey: ["period-schedule-versions"],
-    queryFn: () => apiFetch<ApiPeriodScheduleVersion[]>("/timetable/period-schedule-versions").then((rows) => rows.map(mapVersion)),
+    queryFn: fetchPeriodScheduleVersions,
   });
 }
 
