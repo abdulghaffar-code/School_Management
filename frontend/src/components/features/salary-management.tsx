@@ -10,7 +10,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Icon } from "@/components/ui/icon";
 import { Table, THead, Th, Tr, Td } from "@/components/ui/table";
 import { useToast, Toast } from "@/components/ui/toast";
-import { useSalaryOverview, useTeacherSalaryHistory } from "@/lib/api/salaries";
+import { useSalaryOverview, useFullTeacherSalaryHistory } from "@/lib/api/salaries";
 import { PaySalaryModal } from "@/components/features/pay-salary-modal";
 import { SetSalaryModal } from "@/components/features/set-salary-modal";
 import { useActiveCampusFilter } from "@/lib/session";
@@ -27,7 +27,21 @@ const MONTH_NAMES = [
  * fields (name, department, photoSeed, totalOwed) needed to build a
  * SalaryOverviewRow for the Pay modal without a second fetch. */
 function TeacherSalaryHistoryRows({ teacherId, row, onPay }: { teacherId: string; row: SalaryOverviewRow; onPay: (row: SalaryOverviewRow) => void }) {
-  const { data: history = [], isLoading } = useTeacherSalaryHistory(teacherId);
+  // Full since-joining history, not just the recent window — every month
+  // and every individual payment (date, time, method, who recorded it)
+  // stays visible.
+  const { data: years = [], isLoading } = useFullTeacherSalaryHistory(teacherId);
+  // The hook returns year-grouped blocks; flatten to a single newest-first
+  // month list for the table.
+  const history = useMemo(() => years.flatMap((yearBlock) => yearBlock.months), [years]);
+  const [expandedPaymentIds, setExpandedPaymentIds] = useState<Set<string>>(new Set());
+  const togglePayments = (id: string) =>
+    setExpandedPaymentIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   if (isLoading) {
     return (
@@ -43,7 +57,7 @@ function TeacherSalaryHistoryRows({ teacherId, row, onPay }: { teacherId: string
     <tr>
       <td colSpan={6} className="bg-slate-50 px-6 py-4">
         <div className="mb-2 flex items-center justify-between">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Last 6 Months</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Complete Salary History — every month, every payment</p>
           <Link
             href={`/super-admin/teachers/${teacherId}?tab=salary`}
             onClick={(e) => e.stopPropagation()}
@@ -62,12 +76,14 @@ function TeacherSalaryHistoryRows({ teacherId, row, onPay }: { teacherId: string
                 <th className="px-4 py-2">Paid</th>
                 <th className="px-4 py-2">Remaining</th>
                 <th className="px-4 py-2">Status</th>
+                <th className="px-4 py-2">Last Paid</th>
                 <th className="px-4 py-2 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
               {history.map((record) => (
-                <tr key={record.month} className="border-b border-border last:border-0">
+                <Fragment key={record.month}>
+                <tr className="border-b border-border">
                   <td className="px-4 py-2.5 font-medium text-navy-900">{record.month}</td>
                   <td className="px-4 py-2.5">PKR {record.amount.toLocaleString()}</td>
                   <td className="px-4 py-2.5 text-good">{record.paidAmount > 0 ? `PKR ${record.paidAmount.toLocaleString()}` : "—"}</td>
@@ -80,6 +96,31 @@ function TeacherSalaryHistoryRows({ teacherId, row, onPay }: { teacherId: string
                   </td>
                   <td className="px-4 py-2.5">
                     <Badge tone={feeStatusTone(record.status)}>{record.status}</Badge>
+                  </td>
+                  {/* When the month was last paid — the detail users kept
+                   * asking for on top of the Paid total. */}
+                  <td className="px-4 py-2.5 text-xs text-muted">
+                    {record.payments.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          togglePayments(record.id);
+                        }}
+                        className="inline-flex items-center gap-1.5 font-medium text-navy-900 hover:text-brand-600"
+                        aria-label={`${expandedPaymentIds.has(record.id) ? "Hide" : "Show"} all payments for ${record.month}`}
+                      >
+                        {record.paidOn}
+                        {record.payments.length > 1 && (
+                          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-muted">
+                            {record.payments.length}
+                          </span>
+                        )}
+                        <Icon name={expandedPaymentIds.has(record.id) ? "chevron-up" : "chevron-down"} size={13} />
+                      </button>
+                    ) : (
+                      <span>Not paid yet</span>
+                    )}
                   </td>
                   <td className="px-4 py-2.5 text-right">
                     {record.remainingAmount > 0 && (
@@ -110,6 +151,29 @@ function TeacherSalaryHistoryRows({ teacherId, row, onPay }: { teacherId: string
                     )}
                   </td>
                 </tr>
+                {/* Per-payment audit trail — every disbursement that made
+                 * this month's Paid total: exact date, time, method, and
+                 * which admin/staff account recorded it. */}
+                {expandedPaymentIds.has(record.id) && record.payments.length > 0 && (
+                  <tr className="border-b border-border bg-slate-50/60">
+                    <td colSpan={7} className="px-6 py-3">
+                      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                        {record.month} — payment history ({record.payments.length})
+                      </p>
+                      <ul className="space-y-1.5">
+                        {record.payments.map((payment) => (
+                          <li key={payment.id} className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs">
+                            <span className="font-semibold text-navy-900">PKR {payment.amount.toLocaleString()}</span>
+                            <span className="text-muted">{payment.paidAt}</span>
+                            <span className="rounded-md border border-border bg-white px-1.5 py-0.5">{payment.method.replace("_", " ")}</span>
+                            {payment.recordedBy ? <span className="text-muted">Received by {payment.recordedBy}</span> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>

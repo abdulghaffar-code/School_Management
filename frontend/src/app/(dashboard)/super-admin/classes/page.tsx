@@ -15,6 +15,7 @@ import { useClassSections, useArchiveClassSection, useDeleteClassSection, useReo
 import { useActiveCampusFilter, useSession } from "@/lib/session";
 import { ApiError } from "@/lib/api-client";
 import { classLabel } from "@/lib/class-label";
+import { usePersistentViewMode } from "@/lib/view-mode";
 import type { ClassSection } from "@/lib/types";
 
 /** Every class card shows the same icon — the per-card icon cycle
@@ -62,7 +63,8 @@ export default function ClassesDirectoryPage() {
   const { user } = useSession();
   const isSuperAdmin = user?.role === "super_admin";
   const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "ARCHIVED">("ACTIVE");
-  const [viewMode, setViewMode] = useState<ViewMode>("grid");
+  // Persisted — a refresh keeps whichever view (boxes/rows) was last used.
+  const [viewMode, setViewMode] = usePersistentViewMode("classes");
   // The dragged card's id while a drag is active.
   const [dragId, setDragId] = useState<string | null>(null);
   // Optimistic local ordering while dragging (ids in display sequence);

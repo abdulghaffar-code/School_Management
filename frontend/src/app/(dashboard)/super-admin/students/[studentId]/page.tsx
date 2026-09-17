@@ -179,7 +179,7 @@ export default function StudentProfilePage({ params }: { params: Promise<{ stude
         <div className="mt-5 rounded-xl border border-border bg-white p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-bold text-navy-900">Monthly Fee Ledger</p>
+              <p className="text-sm font-bold text-navy-900">Monthly Fee</p>
               <p className="mt-1 text-sm text-muted">
                 Complete month-by-month payment history for {student.name}, since enrollment.
               </p>

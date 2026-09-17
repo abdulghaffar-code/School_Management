@@ -26,6 +26,7 @@ import { ApiError } from "@/lib/api-client";
 import { ALL_WEEKDAYS, timeToMinutes } from "@/lib/period-schedule";
 import { SUBJECT_ICON_TINTS } from "@/lib/subject-icons";
 import { classLabel } from "@/lib/class-label";
+import { usePersistentViewMode } from "@/lib/view-mode";
 import type { ClassSection, Student } from "@/lib/types";
 
 function RosterRow({
@@ -385,7 +386,8 @@ function ClassRosterContent({ classId }: { classId: string }) {
   // Row (table) vs boxes (cards) roster layout — same toggle as the
   // Classes directory; boxes exist so a phone screen shows each student
   // as a readable card instead of one squeezed table line.
-  const [rosterView, setRosterView] = useState<"grid" | "rows">("grid");
+  // Persisted — a refresh keeps whichever view (boxes/rows) was last used.
+  const [rosterView, setRosterView] = usePersistentViewMode("class-roster");
   const { user } = useSession();
   const isSuperAdmin = user?.role === "super_admin";
   const archiveSection = useArchiveClassSection();

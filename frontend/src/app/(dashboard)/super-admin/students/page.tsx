@@ -20,6 +20,7 @@ import { useToast, Toast } from "@/components/ui/toast";
 import { useStudents, useArchiveStudent, useUnarchiveStudent } from "@/lib/api/students";
 import { useClassSections } from "@/lib/api/classSections";
 import { classLabel } from "@/lib/class-label";
+import { usePersistentViewMode } from "@/lib/view-mode";
 import { ApiError } from "@/lib/api-client";
 import { useActiveCampusFilter, useSession } from "@/lib/session";
 import type { Student } from "@/lib/types";
@@ -164,7 +165,8 @@ export default function StudentsDirectoryPage() {
   const [feeFilter, setFeeFilter] = useState("all");
   // Row (table) vs boxes (cards) directory layout — the same toggle the
   // Classes and class-detail pages use; boxes read better on phones.
-  const [directoryView, setDirectoryView] = useState<"grid" | "rows">("grid");
+  // Persisted — a refresh keeps whichever view (boxes/rows) was last used.
+  const [directoryView, setDirectoryView] = usePersistentViewMode("students");
   const [page, setPage] = useState(1);
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);

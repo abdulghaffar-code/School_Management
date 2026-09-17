@@ -31,6 +31,7 @@ import { useHolidays } from "@/lib/api/holidays";
 import { useWorkingDays } from "@/lib/api/timetable";
 import { useActiveCampusFilter } from "@/lib/session";
 import { classLabel } from "@/lib/class-label";
+import { usePersistentViewMode } from "@/lib/view-mode";
 
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -84,7 +85,8 @@ export default function AttendanceOverviewPage() {
   // Classes as boxes (rich cards) or rows (one compact line per class with
   // a direct Manage Attendance action) — rows make marking attendance
   // faster to scan when you just need to jump into a class.
-  const [classView, setClassView] = useState<"grid" | "rows">("grid");
+  // Persisted — a refresh keeps whichever view (boxes/rows) was last used.
+  const [classView, setClassView] = usePersistentViewMode("attendance");
   const [teacherSearch, setTeacherSearch] = useState("");
   const { toast, showToast, dismiss } = useToast();
   const date = todayIso();
