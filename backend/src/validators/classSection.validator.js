@@ -40,7 +40,26 @@ const reorderClassSectionsSchema = z.object({
   orderedIds: z.array(z.string().trim().min(1)).min(1, "Nothing to reorder."),
 });
 
-const updateClassSectionSchema = createClassSectionSchema.partial().omit({ gradeId: true, campusId: true });
+// PATCH — only the non-identity fields are editable. Built standalone
+// rather than via createClassSectionSchema.partial() because Zod v4
+// refuses .partial() on a schema carrying .refine()s (it crashed at
+// require-time, taking the whole server down with it). Grade/campus
+// linkage is create-only: retargeting a class to another grade would
+// orphan its subject/timetable setup.
+const updateClassSectionSchema = z
+  .object({
+    section: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2, "Section must be 1-2 characters.")
+      .transform((v) => v.toUpperCase())
+      .optional(),
+    subjectFocus: z.string().trim().optional(),
+    room: z.string().trim().optional(),
+    capacity: z.coerce.number().int().positive().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, { message: "Nothing to update.", path: [] });
 
 const listClassSectionsQuerySchema = paginationQuerySchema.extend({
   campusId: z.string().trim().min(1).optional(),
