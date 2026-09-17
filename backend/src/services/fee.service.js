@@ -431,9 +431,12 @@ async function getStudentFeeHistory(studentId, monthsBack = 6, campusScope) {
   // who joined 2 months ago should see 2 ledger rows, not a fixed trailing
   // window that includes months before they existed. Still caps at the
   // requested monthsBack for a long-enrolled student (unchanged there).
+  // monthsBack === null means NO cap: the complete ledger since enrollment
+  // (the profile page's "Monthly Fee Ledger" is a full history, not a
+  // trailing window).
   const monthsSinceEnrollment =
     (now.getFullYear() - student.enrollmentDate.getFullYear()) * 12 + (now.getMonth() - student.enrollmentDate.getMonth()) + 1;
-  const effectiveMonthsBack = Math.min(monthsBack, Math.max(monthsSinceEnrollment, 1));
+  const effectiveMonthsBack = monthsBack === null ? monthsSinceEnrollment : Math.min(monthsBack, Math.max(monthsSinceEnrollment, 1));
 
   const records = [];
   for (let i = effectiveMonthsBack - 1; i >= 0; i--) {

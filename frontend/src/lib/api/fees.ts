@@ -19,6 +19,7 @@ function mapRecord(r: ApiMonthlyFeeRecord): MonthlyFeeRecord {
     status: r.status === "PAID" ? "Paid" : r.status === "OVERDUE" ? "Overdue" : "Pending",
     paidOn: r.paidOn ? formatDisplayDate(r.paidOn) : undefined,
     method: r.method,
+    paidAmount: Number(r.paidAmount ?? 0),
   };
 }
 
@@ -62,6 +63,18 @@ export function useTransactions(query: { studentId?: string; campusId?: string; 
   return useQuery({
     queryKey: ["transactions", query],
     queryFn: () => apiFetch<ApiTransaction[]>("/fees/transactions", { query: { pageSize: 100, ...query } }).then((rows) => rows.map(mapTxn)),
+  });
+}
+
+/** One student's full payment transaction history — backs the "Payment
+ * History" table on the student profile's Fee tab. Not paginated client-
+ * side; the backend caps at pageSize anyway and a single student rarely
+ * accrues enough receipts to matter. */
+export function useStudentTransactions(studentId: string | null) {
+  return useQuery({
+    queryKey: ["transactions", { studentId }],
+    queryFn: () => apiFetch<ApiTransaction[]>("/fees/transactions", { query: { studentId: studentId ?? undefined, pageSize: 100 } }).then((rows) => rows.map(mapTxn)),
+    enabled: !!studentId,
   });
 }
 

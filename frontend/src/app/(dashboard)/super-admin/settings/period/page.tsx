@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { PageHeader } from "@/components/layout/app-shell";
 import { SettingsTabs } from "@/components/features/settings-tabs";
 import { Card } from "@/components/ui/card";
@@ -179,7 +180,12 @@ export default function AcademicSchedulesPage() {
         />
       ) : (
         <div className="space-y-4">
-          {versions.map((version) => {
+          {/* Only the currently-effective schedule renders on the working
+           * page — superseded versions cluttered it with outdated timings
+           * nobody can act on anymore, so they moved to the read-only
+           * history page (link below). */}
+          {activeVersion && (() => {
+            const version = activeVersion;
             // Every class's assigned slots that belong to THIS version —
             // grouped per class, ordered by weekday then start time, so the
             // dropdown reads like a tidy weekly roster.
@@ -236,7 +242,17 @@ export default function AcademicSchedulesPage() {
               </div>
             </Card>
             );
-          })}
+          })()}
+          {versions.length > 1 && (
+            <div className="flex justify-center">
+              <Link href="/super-admin/settings/period/history">
+                <Button variant="outline">
+                  <Icon name="history" size={15} />
+                  View Schedule History ({versions.length - 1})
+                </Button>
+              </Link>
+            </div>
+          )}
         </div>
       )}
 

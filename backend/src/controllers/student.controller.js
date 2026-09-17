@@ -75,7 +75,9 @@ const attendanceSummary = asyncHandler(async (req, res) => {
 });
 
 const feeHistory = asyncHandler(async (req, res) => {
-  const history = await feeService.getStudentFeeHistory(req.params.id, undefined, req.campusScope);
+  // null = no month cap — the profile ledger is the student's COMPLETE
+  // payment history since enrollment, not a trailing 6-month window.
+  const history = await feeService.getStudentFeeHistory(req.params.id, null, req.campusScope);
   sendSuccess(res, 200, history);
 });
 

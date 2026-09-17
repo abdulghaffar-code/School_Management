@@ -271,6 +271,9 @@ export interface MonthlyFeeRecord {
   status: "Paid" | "Pending" | "Overdue";
   paidOn?: string;
   method?: string;
+  /** How much of this month's invoice is already settled (partial
+   * payments are legal) — remaining = amount - paidAmount. */
+  paidAmount: number;
 }
 
 export interface MonthlySalaryRecord {
