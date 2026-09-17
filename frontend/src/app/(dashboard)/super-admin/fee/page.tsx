@@ -5,7 +5,6 @@ import Link from "next/link";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/ui/stat-card";
-import { SegmentedTabs } from "@/components/ui/pill-tabs";
 import { Badge, feeStatusTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
@@ -47,16 +46,32 @@ export default function FeeManagementPage() {
         description="Overview of institutional revenue, pending dues, and financial health"
       />
 
-      <Card className="mb-5 p-2">
-        <SegmentedTabs
-          options={[
-            { label: "Fee Overview", value: "overview" },
-            { label: "Students", value: "students" },
-          ]}
-          value={view}
-          onChange={setView}
-        />
-      </Card>
+      {/* Full-width, responsive section switcher — stretches across the
+       * content column instead of huddling in a small pill card. */}
+      <div className="mb-5 flex overflow-hidden rounded-lg border border-border" role="group" aria-label="Fee sections">
+        <button
+          type="button"
+          onClick={() => setView("overview")}
+          aria-pressed={view === "overview"}
+          className={`flex flex-1 items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold ${
+            view === "overview" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"
+          }`}
+        >
+          <Icon name="bar-chart" size={15} />
+          Fee Overview
+        </button>
+        <button
+          type="button"
+          onClick={() => setView("students")}
+          aria-pressed={view === "students"}
+          className={`flex flex-1 items-center justify-center gap-2 border-l border-border px-4 py-2.5 text-sm font-semibold ${
+            view === "students" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"
+          }`}
+        >
+          <Icon name="users" size={15} />
+          Students
+        </button>
+      </div>
 
       {view === "overview" ? (
         isLoading || !overview ? (
