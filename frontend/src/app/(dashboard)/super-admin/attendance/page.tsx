@@ -30,6 +30,7 @@ import { useTeacherAttendanceForDate, useMarkTeacherAttendance, type ApiStudentA
 import { useHolidays } from "@/lib/api/holidays";
 import { useWorkingDays } from "@/lib/api/timetable";
 import { useActiveCampusFilter } from "@/lib/session";
+import { classLabel } from "@/lib/class-label";
 
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -80,6 +81,10 @@ function formatLongDate(iso: string) {
 
 export default function AttendanceOverviewPage() {
   const [view, setView] = useState("students");
+  // Classes as boxes (rich cards) or rows (one compact line per class with
+  // a direct Manage Attendance action) — rows make marking attendance
+  // faster to scan when you just need to jump into a class.
+  const [classView, setClassView] = useState<"grid" | "rows">("grid");
   const [teacherSearch, setTeacherSearch] = useState("");
   const { toast, showToast, dismiss } = useToast();
   const date = todayIso();
@@ -121,7 +126,71 @@ export default function AttendanceOverviewPage() {
            * don't crowd the page header. */}
           <AttendanceViewToggle view={view} setView={setView} />
 
-          <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-5 flex items-center justify-between">
+            <p className="text-sm font-semibold text-navy-900">
+              Classes <span className="ml-1 text-xs font-normal text-muted">({classSections.length})</span>
+            </p>
+            {/* Row/box switcher — rows put every class on one line with its
+             * Manage Attendance button right there, so marking is quicker. */}
+            <div className="flex overflow-hidden rounded-lg border border-border" role="group" aria-label="Class list view mode">
+              <button
+                type="button"
+                onClick={() => setClassView("grid")}
+                aria-label="Show classes as boxes"
+                aria-pressed={classView === "grid"}
+                className={`px-2.5 py-2 ${classView === "grid" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"}`}
+              >
+                <Icon name="grid" size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setClassView("rows")}
+                aria-label="Show classes as rows"
+                aria-pressed={classView === "rows"}
+                className={`border-l border-border px-2.5 py-2 ${classView === "rows" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"}`}
+              >
+                <Icon name="list-checks" size={15} />
+              </button>
+            </div>
+          </div>
+
+          {classView === "rows" && (
+            <Card className="mt-4 overflow-hidden">
+              {classSections.map((section, index) => {
+                const rows = classAttendanceQueries[index]?.data ?? [];
+                const present = rows.filter((r) => r.status === "PRESENT").length;
+                const rate = rows.length > 0 ? Math.round((present / rows.length) * 100) : null;
+                const critical = rate !== null && rate < 85;
+                return (
+                  <div key={section.id} className="flex flex-wrap items-center gap-4 border-b border-border px-5 py-4 last:border-0">
+                    <div className="min-w-[180px] flex-1">
+                      <p className="font-bold text-navy-900">{classLabel(section.grade, section.section)}</p>
+                      <p className="flex items-center gap-1 text-xs text-muted">
+                        <Icon name="user-check" size={11} />
+                        {section.teacherName}
+                      </p>
+                    </div>
+                    <Badge tone="neutral">Room {section.room ?? "N/A"}</Badge>
+                    <p className="text-sm text-muted">
+                      Students <span className="font-semibold text-navy-900">{present} / {section.studentsEnrolled}</span>
+                    </p>
+                    <span className={`min-w-[64px] text-right text-lg font-bold ${critical ? "text-critical" : "text-brand-600"}`}>
+                      {rate === null ? <span className="text-sm font-normal text-muted">Not marked</span> : `${rate}%`}
+                    </span>
+                    <Link href={`/super-admin/attendance/mark/${section.id}`}>
+                      <Button size="sm" variant="dark">
+                        <Icon name="list-checks" size={13} />
+                        Manage Attendance
+                      </Button>
+                    </Link>
+                  </div>
+                );
+              })}
+              {classSections.length === 0 && <p className="px-6 py-10 text-center text-sm text-muted">No classes found.</p>}
+            </Card>
+          )}
+
+          <div className={classView === "grid" ? "mt-4 grid gap-5 sm:grid-cols-2 xl:grid-cols-3" : "hidden"}>
             {classSections.map((section, index) => {
               const rows = classAttendanceQueries[index]?.data ?? [];
               const present = rows.filter((r) => r.status === "PRESENT").length;
