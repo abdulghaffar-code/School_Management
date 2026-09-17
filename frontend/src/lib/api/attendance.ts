@@ -6,6 +6,9 @@ interface ApiAttendanceSummary {
   periodYear: number;
   periodMonth: number; // 1-12
   monthlySummary: { label: string; percent: number | null }[];
+  /** Only present when all=true — year-grouped month blocks for the
+   * profile panel's full-history year selector. */
+  years?: { year: number; months: { label: string; month: number; year: number; percent: number | null }[] }[];
   days: { day: number; status: string }[];
 }
 
@@ -15,11 +18,18 @@ export interface CalendarDay {
   status: "present" | "absent" | "none";
 }
 
+export interface AttendanceYearBlock {
+  year: number;
+  months: { label: string; month: number; year: number; percent: number }[];
+}
+
 export interface AttendanceSummary {
   monthLabel: string;
   periodYear: number;
   periodMonth: number;
   monthlySummary: { label: string; percent: number }[];
+  /** Year-grouped overview (all=true responses only). */
+  years: AttendanceYearBlock[];
   days: CalendarDay[];
 }
 
@@ -54,26 +64,31 @@ function mapSummary(raw: ApiAttendanceSummary): AttendanceSummary {
     periodYear: raw.periodYear,
     periodMonth: raw.periodMonth,
     monthlySummary: raw.monthlySummary.map((m) => ({ label: m.label, percent: m.percent ?? 0 })),
+    years: (raw.years ?? []).map((y) => ({
+      year: y.year,
+      months: y.months.map((m) => ({ label: m.label, month: m.month, year: m.year, percent: m.percent ?? 0 })),
+    })),
     days: toCalendarDays(raw.days, raw.periodYear, raw.periodMonth),
   };
 }
 
-/** `monthsAgo`: 0 = the current month (the last/rightmost tile in the
- * 6-month overview strip), up to 5 = the oldest tile shown — lets the
- * detail view below the strip follow whichever month was clicked. */
-export function useStudentAttendanceSummary(studentId: string, monthsAgo = 0) {
+/** `monthsAgo`: 0 = the current month, counting back — lets the detail
+ * view follow whichever month was clicked. `all`: fetch the ENTIRE
+ * enrollment/joining window and include the year-grouped overview for
+ * the profile panel's full-history view. */
+export function useStudentAttendanceSummary(studentId: string, monthsAgo = 0, all = false) {
   return useQuery({
-    queryKey: ["students", studentId, "attendance-summary", monthsAgo],
+    queryKey: ["students", studentId, "attendance-summary", monthsAgo, all],
     queryFn: () =>
-      apiFetch<ApiAttendanceSummary>(`/students/${studentId}/attendance/summary`, { query: { monthsAgo } }).then(mapSummary),
+      apiFetch<ApiAttendanceSummary>(`/students/${studentId}/attendance/summary`, { query: { monthsAgo, all: all || undefined } }).then(mapSummary),
     enabled: !!studentId,
   });
 }
 
-export function useTeacherAttendanceSummary(teacherId: string, monthsAgo = 0) {
+export function useTeacherAttendanceSummary(teacherId: string, monthsAgo = 0, all = false) {
   return useQuery({
-    queryKey: ["teachers", teacherId, "attendance-summary", monthsAgo],
-    queryFn: () => apiFetch<ApiAttendanceSummary>(`/teachers/${teacherId}/attendance`, { query: { monthsAgo } }).then(mapSummary),
+    queryKey: ["teachers", teacherId, "attendance-summary", monthsAgo, all],
+    queryFn: () => apiFetch<ApiAttendanceSummary>(`/teachers/${teacherId}/attendance`, { query: { monthsAgo, all: all || undefined } }).then(mapSummary),
     enabled: !!teacherId,
   });
 }

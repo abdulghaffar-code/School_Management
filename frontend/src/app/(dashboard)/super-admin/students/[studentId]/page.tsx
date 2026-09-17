@@ -2,6 +2,7 @@
 
 import { use, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
 import { Badge, feeStatusTone } from "@/components/ui/badge";
@@ -18,7 +19,6 @@ import { StudentFeeSetupModal } from "@/components/features/student-fee-setup-mo
 import { TransferStudentCampusModal } from "@/components/features/transfer-student-campus-modal";
 import { useToast, Toast } from "@/components/ui/toast";
 import { useStudent, useSetFeeOverride } from "@/lib/api/students";
-import { useStudentTransactions } from "@/lib/api/fees";
 import { useClassSection } from "@/lib/api/classSections";
 import { useGrades } from "@/lib/api/grades";
 import { useStudentFeeHistory } from "@/lib/api/fees";
@@ -44,7 +44,6 @@ export default function StudentProfilePage({ params }: { params: Promise<{ stude
   // configurations (subjects/fee defaults) are the relevant ones here.
   const { data: grades = [] } = useGrades(student?.campusId);
   const { data: feeHistory = [] } = useStudentFeeHistory(studentId);
-  const { data: transactions = [] } = useStudentTransactions(studentId);
   const { data: classTimetable = [] } = useClassTimetable(student?.classId ?? "");
   const { data: campuses = [] } = useCampuses();
   const setFeeOverride = useSetFeeOverride();
@@ -54,6 +53,7 @@ export default function StudentProfilePage({ params }: { params: Promise<{ stude
   const [feeSetupOpen, setFeeSetupOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [collectOpen, setCollectOpen] = useState(false);
+  const router = useRouter();
   const { toast, showToast, dismiss } = useToast();
   const { user } = useSession();
 
@@ -128,7 +128,7 @@ export default function StudentProfilePage({ params }: { params: Promise<{ stude
 
       <ProfileTabs tabs={tabs} value={tab} onChange={setTab} />
 
-      {tab === "attendance" && <ProfileAttendancePanel entityId={student.id} entityType="student" showActivityLog />}
+      {tab === "attendance" && <ProfileAttendancePanel entityId={student.id} entityType="student" />}
 
       {tab === "fee" && (
         <div className="mt-5 rounded-xl border border-border bg-white p-6">
@@ -184,15 +184,21 @@ export default function StudentProfilePage({ params }: { params: Promise<{ stude
                 Complete month-by-month payment history for {student.name}, since enrollment.
               </p>
             </div>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setCollectOpen(true)}
-              disabled={student.feeStatus === "Paid"}
-            >
-              <Icon name="wallet" size={14} />
-              Collect
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => router.push(`/super-admin/students/${student.id}/fee-history`)}>
+                <Icon name="history" size={14} />
+                History
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setCollectOpen(true)}
+                disabled={student.feeStatus === "Paid"}
+              >
+                <Icon name="wallet" size={14} />
+                Collect
+              </Button>
+            </div>
         </div>
           <Table className="mt-4">
             <THead>
@@ -239,44 +245,6 @@ export default function StudentProfilePage({ params }: { params: Promise<{ stude
               })}
             </tbody>
           </Table>
-        </div>
-      )}
-      {tab === "fee" && (
-        <div className="mt-5 rounded-xl border border-border bg-white p-6">
-          <p className="text-sm font-bold text-navy-900">Payment History</p>
-          <p className="mt-1 text-sm text-muted">Every recorded payment transaction, newest first.</p>
-          {transactions.length === 0 ? (
-            <p className="mt-4 text-sm text-muted">No payments have been recorded yet.</p>
-          ) : (
-            <Table className="mt-4">
-              <THead>
-                <tr>
-                  <Th>Receipt</Th>
-                  <Th>Amount</Th>
-                  <Th>Date</Th>
-                  <Th>Method</Th>
-                  <Th>Status</Th>
-                  <Th className="text-right">Applied To</Th>
-                </tr>
-              </THead>
-              <tbody>
-                {transactions.map((txn) => (
-                  <Tr key={txn.id}>
-                    <Td className="font-medium">{txn.displayId}</Td>
-                    <Td>PKR {txn.amount.toLocaleString()}</Td>
-                    <Td className="text-muted">{formatDisplayDate(txn.date)}</Td>
-                    <Td className="text-muted">{txn.method.replace("_", " ")}</Td>
-                    <Td>
-                      <Badge tone={feeStatusTone(txn.status === "Success" ? "Paid" : "Pending")}>{txn.status}</Badge>
-                    </Td>
-                    <Td className="text-right text-muted">
-                      {txn.items.map((item) => item.label).join(", ") || "—"}
-                    </Td>
-                  </Tr>
-                ))}
-              </tbody>
-            </Table>
-          )}
         </div>
       )}
       {tab === "subjects" && (

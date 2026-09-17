@@ -19,11 +19,118 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast, Toast } from "@/components/ui/toast";
 import { useStudents, useArchiveStudent, useUnarchiveStudent } from "@/lib/api/students";
 import { useClassSections } from "@/lib/api/classSections";
+import { classLabel } from "@/lib/class-label";
 import { ApiError } from "@/lib/api-client";
 import { useActiveCampusFilter, useSession } from "@/lib/session";
 import type { Student } from "@/lib/types";
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 12;
+
+/** Mobile-friendly directory card — the table row's data in box form:
+ * photo, name, class, contacts, fee + lifecycle badges, and the same
+ * icon actions, stacked readably instead of squeezed into one line. */
+function StudentCard({
+  student,
+  canEdit,
+  canDelete,
+  isSuperAdmin,
+  onEdit,
+  onDelete,
+  onReinstate,
+  onPermanentDelete,
+  reinstatePending,
+}: {
+  student: Student;
+  canEdit: boolean;
+  canDelete: boolean;
+  isSuperAdmin: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+  onReinstate: () => void;
+  onPermanentDelete: () => void;
+  reinstatePending: boolean;
+}) {
+  return (
+    <Card className="p-5">
+      <div className="flex items-start justify-between gap-3">
+        <Link href={`/super-admin/students/${student.id}`} className="flex min-w-0 items-center gap-3 hover:text-brand-600">
+          <Avatar seed={student.photoSeed} size={40} />
+          <span className="min-w-0">
+            <span className="block truncate font-bold text-navy-900">{student.name}</span>
+            <span className="block text-xs text-muted">{student.className}</span>
+          </span>
+        </Link>
+        <Badge tone={STUDENT_STATUS_TONE[student.status]}>{student.status}</Badge>
+      </div>
+      <div className="mt-3 space-y-1 text-sm text-muted">
+        <p className="flex items-center gap-2">
+          <Icon name="id-card" size={13} /> {student.displayId} · Roll {student.rollNo}
+        </p>
+        <p className="flex items-center gap-2">
+          <Icon name="phone" size={13} /> {student.contact || "—"}
+        </p>
+      </div>
+      <div className="mt-4 flex items-center justify-between gap-2">
+        <Badge tone={feeStatusTone(student.feeStatus)} dot>
+          {student.feeStatus}
+        </Badge>
+        <span className="flex items-center gap-1.5">
+          <Link
+            href={`/super-admin/students/${student.id}`}
+            aria-label={`View ${student.name}`}
+            title="View"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-slate-500 hover:border-brand-300 hover:text-brand-600"
+          >
+            <Icon name="eye" size={14} />
+          </Link>
+          <button
+            type="button"
+            aria-label={`Edit ${student.name}`}
+            disabled={!canEdit}
+            onClick={onEdit}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-slate-500 hover:border-brand-300 hover:text-brand-600 disabled:opacity-40"
+          >
+            <Icon name="pencil" size={14} />
+          </button>
+          {student.status === "Active" ? (
+            <button
+              type="button"
+              aria-label={`Delete ${student.name}`}
+              disabled={!canDelete}
+              onClick={onDelete}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-slate-500 hover:border-critical/40 hover:text-critical disabled:opacity-40"
+            >
+              <Icon name="trash" size={14} />
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                aria-label={`Reinstate ${student.name}`}
+                disabled={!canEdit || reinstatePending}
+                onClick={onReinstate}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-slate-500 hover:border-good/40 hover:text-good disabled:opacity-40"
+              >
+                <Icon name="refresh" size={14} />
+              </button>
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  aria-label={`Permanently delete ${student.name}`}
+                  disabled={!canDelete}
+                  onClick={onPermanentDelete}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-slate-500 hover:border-critical/40 hover:text-critical disabled:opacity-40"
+                >
+                  <Icon name="trash" size={14} />
+                </button>
+              )}
+            </>
+          )}
+        </span>
+      </div>
+    </Card>
+  );
+}
 
 type StatusFilter = "Active" | "Graduated" | "Transferred" | "Archived" | "All";
 
@@ -55,6 +162,9 @@ export default function StudentsDirectoryPage() {
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("all");
   const [feeFilter, setFeeFilter] = useState("all");
+  // Row (table) vs boxes (cards) directory layout — the same toggle the
+  // Classes and class-detail pages use; boxes read better on phones.
+  const [directoryView, setDirectoryView] = useState<"grid" | "rows">("grid");
   const [page, setPage] = useState(1);
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -143,7 +253,9 @@ export default function StudentsDirectoryPage() {
             <option value="all">All Classes</option>
             {classSections.map((section) => (
               <option key={section.id} value={section.id}>
-                {section.grade}, Section {section.section}
+                {/* Same display style as the Classes page's cards — one
+                 * formatter, one naming convention site-wide. */}
+                {classLabel(section.grade, section.section)}
               </option>
             ))}
           </Select>
@@ -174,6 +286,27 @@ export default function StudentsDirectoryPage() {
             <option value="Archived">Archived</option>
             <option value="All">All Statuses</option>
           </Select>
+          {/* Row/box switcher — same as the Classes page's pattern. */}
+          <div className="flex overflow-hidden rounded-lg border border-border sm:ml-auto" role="group" aria-label="Directory view mode">
+            <button
+              type="button"
+              onClick={() => setDirectoryView("grid")}
+              aria-label="Show students as boxes"
+              aria-pressed={directoryView === "grid"}
+              className={`px-2.5 py-2 ${directoryView === "grid" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"}`}
+            >
+              <Icon name="grid" size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDirectoryView("rows")}
+              aria-label="Show students as rows"
+              aria-pressed={directoryView === "rows"}
+              className={`border-l border-border px-2.5 py-2 ${directoryView === "rows" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"}`}
+            >
+              <Icon name="list-checks" size={15} />
+            </button>
+          </div>
         </div>
 
         {isLoading && <p className="px-6 py-14 text-center text-sm text-muted">Loading students...</p>}
@@ -183,7 +316,25 @@ export default function StudentsDirectoryPage() {
           <p className="px-6 py-14 text-center text-sm text-muted">No students match the current filters.</p>
         ) : (
           !isLoading &&
-          !isError && (
+          !isError &&
+          (directoryView === "grid" ? (
+            <div className="grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-3">
+              {paged.map((student) => (
+                <StudentCard
+                  key={student.id}
+                  student={student}
+                  canEdit={can(access, "students", "edit")}
+                  canDelete={can(access, "students", "delete")}
+                  isSuperAdmin={isSuperAdmin}
+                  onEdit={() => setEditTarget(student)}
+                  onDelete={() => setDeleteTarget(student)}
+                  onReinstate={() => reinstateStudent(student)}
+                  onPermanentDelete={() => setPermanentDeleteTarget(student)}
+                  reinstatePending={unarchiveStudent.isPending}
+                />
+              ))}
+            </div>
+          ) : (
             <Table>
               <THead>
                 <tr>
@@ -267,7 +418,7 @@ export default function StudentsDirectoryPage() {
                 ))}
               </tbody>
             </Table>
-          )
+          ))
         )}
 
         <div className="flex flex-col gap-3 border-t border-border p-5 sm:flex-row sm:items-center sm:justify-between">

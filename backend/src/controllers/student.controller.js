@@ -70,7 +70,10 @@ const setFeeOverride = asyncHandler(async (req, res) => {
 });
 
 const attendanceSummary = asyncHandler(async (req, res) => {
-  const summary = await attendanceService.getStudentAttendanceSummary(req.params.id, 6, req.query.monthsAgo, req.campusScope);
+  // all=true widens the overview to the student's entire enrollment and
+  // adds the year-grouped summary — the profile page's full-history view.
+  const all = req.query.all === "true";
+  const summary = await attendanceService.getStudentAttendanceSummary(req.params.id, 6, req.query.monthsAgo, req.campusScope, all);
   sendSuccess(res, 200, summary);
 });
 

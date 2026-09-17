@@ -70,7 +70,10 @@ const archive = asyncHandler(async (req, res) => {
 });
 
 const attendanceSummary = asyncHandler(async (req, res) => {
-  const summary = await attendanceService.getTeacherAttendanceSummary(req.params.id, 6, req.query.monthsAgo, req.campusScope);
+  // all=true — full-history view with the year-grouped summary, mirroring
+  // the student profile's attendance endpoint.
+  const all = req.query.all === "true";
+  const summary = await attendanceService.getTeacherAttendanceSummary(req.params.id, 6, req.query.monthsAgo, req.campusScope, all);
   sendSuccess(res, 200, summary);
 });
 

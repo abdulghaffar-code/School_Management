@@ -257,26 +257,59 @@ function clampMonthsAgo(monthsAgo, monthsBack) {
   return Math.min(n, monthsBack - 1);
 }
 
-async function getStudentAttendanceSummary(studentId, monthsBack = 6, monthsAgo = 0, campusScope) {
+/** Full-history month counts, shared by the student and teacher summary
+ * builders: one aggregate per month from `start` to now, labelled for the
+ * year-grouped overview ("Jan" + year) so distant months stay
+ * unambiguous. */
+async function monthlyPercentages(model, idField, entityId, monthsBack, now) {
+  const monthly = [];
+  for (let i = monthsBack - 1; i >= 0; i--) {
+    const start = utcDate(now.getFullYear(), now.getMonth() - i, 1);
+    const end = utcDate(now.getFullYear(), now.getMonth() - i + 1, 1);
+    const [presentCount, totalCount] = await Promise.all([
+      model.count({ where: { [idField]: entityId, date: { gte: start, lt: end }, status: "PRESENT" } }),
+      model.count({ where: { [idField]: entityId, date: { gte: start, lt: end } } }),
+    ]);
+    monthly.push({
+      label: start.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }),
+      month: start.getUTCMonth() + 1,
+      year: start.getUTCFullYear(),
+      percent: totalCount > 0 ? Math.round((presentCount / totalCount) * 100) : null,
+    });
+  }
+  return monthly;
+}
+
+/** Groups a flat oldest→newest month list into newest-year-first year
+ * blocks (months stay oldest→newest inside each year) for the profile
+ * attendance panel's year selector. */
+function groupMonthsByYear(monthly) {
+  const byYear = new Map();
+  for (const entry of monthly) {
+    if (!byYear.has(entry.year)) byYear.set(entry.year, []);
+    byYear.get(entry.year).push(entry);
+  }
+  return [...byYear.entries()].sort((a, b) => b[0] - a[0]).map(([year, months]) => ({ year, months }));
+}
+
+async function getStudentAttendanceSummary(studentId, monthsBack = 6, monthsAgo = 0, campusScope, all = false) {
   const student = await prisma.student.findUnique({ where: { id: studentId } });
   if (!student) throw AppError.notFound("Student not found.");
   assertInCampusScope(student, campusScope, "Student");
   const targetMonthsAgo = clampMonthsAgo(monthsAgo, monthsBack);
 
   const now = new Date();
-  const monthly = [];
-  for (let i = monthsBack - 1; i >= 0; i--) {
-    const start = utcDate(now.getFullYear(), now.getMonth() - i, 1);
-    const end = utcDate(now.getFullYear(), now.getMonth() - i + 1, 1);
-    const [presentCount, totalCount] = await Promise.all([
-      prisma.studentAttendance.count({ where: { studentId, date: { gte: start, lt: end }, status: "PRESENT" } }),
-      prisma.studentAttendance.count({ where: { studentId, date: { gte: start, lt: end } } }),
-    ]);
-    monthly.push({
-      label: start.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }),
-      percent: totalCount > 0 ? Math.round((presentCount / totalCount) * 100) : null,
-    });
-  }
+  // all=true widens the window to the student's ENTIRE enrollment (or five
+  // years, whichever is shorter) and additionally returns the year-grouped
+  // overview — the profile page's full-history view. Same data shape as
+  // the 6-month view otherwise.
+  const windowMonths = all
+    ? Math.max(
+        1,
+        (now.getFullYear() - student.enrollmentDate.getFullYear()) * 12 + (now.getMonth() - student.enrollmentDate.getMonth()) + 1,
+      )
+    : monthsBack;
+  const monthly = await monthlyPercentages(prisma.studentAttendance, "studentId", studentId, windowMonths, now);
 
   // The "detail" month — defaults to the current month (targetMonthsAgo=0,
   // the same as before this was made selectable) but can be any of the
@@ -295,30 +328,26 @@ async function getStudentAttendanceSummary(studentId, monthsBack = 6, monthsAgo 
     periodYear: monthStart.getUTCFullYear(),
     periodMonth: monthStart.getUTCMonth() + 1,
     monthlySummary: monthly,
+    // Only present in the full-history view — year-grouped month blocks
+    // for the profile panel's year selector.
+    ...(all ? { years: groupMonthsByYear(monthly) } : {}),
     days: daily.map((d) => ({ day: d.date.getUTCDate(), status: d.status.toLowerCase() })),
   };
 }
 
-async function getTeacherAttendanceSummary(teacherId, monthsBack = 6, monthsAgo = 0, campusScope) {
+async function getTeacherAttendanceSummary(teacherId, monthsBack = 6, monthsAgo = 0, campusScope, all = false) {
   const teacher = await prisma.teacher.findUnique({ where: { id: teacherId } });
   if (!teacher) throw AppError.notFound("Teacher not found.");
   assertInCampusScope(teacher, campusScope, "Teacher");
   const targetMonthsAgo = clampMonthsAgo(monthsAgo, monthsBack);
 
   const now = new Date();
-  const monthly = [];
-  for (let i = monthsBack - 1; i >= 0; i--) {
-    const start = utcDate(now.getFullYear(), now.getMonth() - i, 1);
-    const end = utcDate(now.getFullYear(), now.getMonth() - i + 1, 1);
-    const [presentCount, totalCount] = await Promise.all([
-      prisma.teacherAttendance.count({ where: { teacherId, date: { gte: start, lt: end }, status: "PRESENT" } }),
-      prisma.teacherAttendance.count({ where: { teacherId, date: { gte: start, lt: end } } }),
-    ]);
-    monthly.push({
-      label: start.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }),
-      percent: totalCount > 0 ? Math.round((presentCount / totalCount) * 100) : null,
-    });
-  }
+  // Mirror of the student summary's all=true full-history window (bounded
+  // by the teacher's joining date instead of an enrollment date).
+  const windowMonths = all
+    ? Math.max(1, (now.getFullYear() - teacher.joiningDate.getFullYear()) * 12 + (now.getMonth() - teacher.joiningDate.getMonth()) + 1)
+    : monthsBack;
+  const monthly = await monthlyPercentages(prisma.teacherAttendance, "teacherId", teacherId, windowMonths, now);
 
   const monthStart = utcDate(now.getFullYear(), now.getMonth() - targetMonthsAgo, 1);
   const monthEnd = utcDate(now.getFullYear(), now.getMonth() - targetMonthsAgo + 1, 1);
@@ -329,6 +358,7 @@ async function getTeacherAttendanceSummary(teacherId, monthsBack = 6, monthsAgo 
     periodYear: monthStart.getUTCFullYear(),
     periodMonth: monthStart.getUTCMonth() + 1,
     monthlySummary: monthly,
+    ...(all ? { years: groupMonthsByYear(monthly) } : {}),
     days: daily.map((d) => ({ day: d.date.getUTCDate(), status: d.status.toLowerCase() })),
   };
 }
