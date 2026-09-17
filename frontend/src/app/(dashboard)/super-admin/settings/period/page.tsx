@@ -138,27 +138,25 @@ export default function AcademicSchedulesPage() {
       </Card>
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">
-          The active schedule applies from its month onward, until the next one takes over. Past schedules live in history.
-        </p>
+        {/* Toolbar: day picker left, actions right — no helper copy. */}
+        {workingDays.length > 0 && (
+          <label className="flex items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted">Day</span>
+            <Select value={selectedDay ?? ""} onChange={(e) => setDay(e.target.value)} className="min-w-[130px]">
+              {workingDays.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </Select>
+          </label>
+        )}
         <div className="flex items-center gap-3">
-          {workingDays.length > 0 && (
-            <label className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted">Day</span>
-              <Select value={selectedDay ?? ""} onChange={(e) => setDay(e.target.value)} className="min-w-[130px]">
-                {workingDays.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </Select>
-            </label>
-          )}
           {versions.length > 1 && (
             <Link href="/super-admin/settings/period/history">
               <Button variant="outline">
                 <Icon name="history" size={15} />
-                View Schedule History ({versions.length - 1})
+                History ({versions.length - 1})
               </Button>
             </Link>
           )}
@@ -184,28 +182,16 @@ export default function AcademicSchedulesPage() {
           }
         />
       ) : (
-        <div className="space-y-4">
-          {/* The active schedule's period tiles now live in the Class
-           * Assignments table header below (each column shows its label and
-           * exact time), so the separate schedule card was redundant —
-           * deleted. Superseded schedules remain one click away in
-           * history via the toolbar button. */}
-          {activeVersion && versions.length > 0 && (
-            <p className="text-xs text-muted">
-              Active schedule: {formatMonthYear(activeVersion.effectiveYear, activeVersion.effectiveMonth)}
-              {activeVersion.scheduleMode === "PER_DAY" ? " — different periods per day" : " — same periods every day"}. {periods.length} periods.
-            </p>
-          )}
-        </div>
+        activeVersion && (
+          <p className="mb-5 text-xs font-medium text-muted">
+            Active schedule: {formatMonthYear(activeVersion.effectiveYear, activeVersion.effectiveMonth)} · {periods.length} periods
+          </p>
+        )
       )}
 
       {activeVersion && selectedDay && (
         <>
-          <div className="mb-3 mt-8 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm font-semibold text-navy-900">
-              Class Assignments for {formatMonthYear(activeVersion.effectiveYear, activeVersion.effectiveMonth)} onward — {selectedDay}
-            </p>
-          </div>
+          <p className="mb-3 mt-8 text-sm font-semibold text-navy-900">Class Assignments — {selectedDay}</p>
 
           <Card className="overflow-x-auto">
             <table className="w-full min-w-[900px] border-collapse text-sm">

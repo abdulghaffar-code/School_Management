@@ -19,6 +19,7 @@ import { useTeachers, useArchiveTeacher } from "@/lib/api/teachers";
 import { useDepartments } from "@/lib/api/departments";
 import { ApiError } from "@/lib/api-client";
 import { useActiveCampusFilter } from "@/lib/session";
+import { usePersistentViewMode } from "@/lib/view-mode";
 import type { Teacher } from "@/lib/types";
 
 export default function TeachersDirectoryPage() {
@@ -32,6 +33,8 @@ export default function TeachersDirectoryPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Teacher | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Teacher | null>(null);
+  // Persisted — a refresh keeps whichever view (boxes/rows) was last used.
+  const [viewMode, setViewMode] = usePersistentViewMode("teachers");
   const { toast, showToast, dismiss } = useToast();
 
   const filtered = useMemo(() => {
@@ -81,6 +84,27 @@ export default function TeachersDirectoryPage() {
               </option>
             ))}
           </Select>
+          {/* Row/box switcher — same pattern as the other directories. */}
+          <div className="flex overflow-hidden rounded-lg border border-border sm:ml-auto" role="group" aria-label="Directory view mode">
+            <button
+              type="button"
+              onClick={() => setViewMode("grid")}
+              aria-label="Show teachers as boxes"
+              aria-pressed={viewMode === "grid"}
+              className={`px-2.5 py-2 ${viewMode === "grid" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"}`}
+            >
+              <Icon name="grid" size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("rows")}
+              aria-label="Show teachers as rows"
+              aria-pressed={viewMode === "rows"}
+              className={`border-l border-border px-2.5 py-2 ${viewMode === "rows" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"}`}
+            >
+              <Icon name="list-checks" size={15} />
+            </button>
+          </div>
         </div>
 
         {isLoading && <p className="px-6 py-14 text-center text-sm text-muted">Loading teachers...</p>}
@@ -90,7 +114,21 @@ export default function TeachersDirectoryPage() {
           <p className="px-6 py-14 text-center text-sm text-muted">No teachers match the current filters.</p>
         ) : (
           !isLoading &&
-          !isError && (
+          !isError &&
+          (viewMode === "grid" ? (
+            <div className="grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-3">
+              {filtered.map((teacher) => (
+                <TeacherCard
+                  key={teacher.id}
+                  teacher={teacher}
+                  canEdit={can(access, "teachers", "edit")}
+                  canDelete={can(access, "teachers", "delete")}
+                  onEdit={() => setEditTarget(teacher)}
+                  onDelete={() => setDeleteTarget(teacher)}
+                />
+              ))}
+            </div>
+          ) : (
             <Table>
               <THead>
                 <tr>
@@ -146,7 +184,7 @@ export default function TeachersDirectoryPage() {
                 ))}
               </tbody>
             </Table>
-          )
+          ))
         )}
         <p className="border-t border-border px-6 py-4 text-sm text-muted">
           Showing 1 to {filtered.length} of {teacherList.length} teachers
@@ -177,5 +215,77 @@ export default function TeachersDirectoryPage() {
       />
       <Toast toast={toast} onDismiss={dismiss} />
     </div>
+  );
+}
+
+/** Mobile-friendly directory card — the table row's data in box form:
+ * photo, name, department, contact, salary badge, and the same icon
+ * actions, stacked readably instead of squeezed into one line. */
+function TeacherCard({
+  teacher,
+  canEdit,
+  canDelete,
+  onEdit,
+  onDelete,
+}: {
+  teacher: Teacher;
+  canEdit: boolean;
+  canDelete: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <Card className="p-5">
+      <div className="flex items-start justify-between gap-3">
+        <Link href={`/super-admin/teachers/${teacher.id}`} className="flex min-w-0 items-center gap-3 hover:text-brand-600">
+          <Avatar seed={teacher.photoSeed} size={40} />
+          <span className="min-w-0">
+            <span className="block truncate font-bold text-navy-900">{teacher.name}</span>
+            <span className="block text-xs text-muted">{teacher.department}</span>
+          </span>
+        </Link>
+        <Badge tone={feeStatusTone(teacher.salaryStatus)} dot>
+          {teacher.salaryStatus}
+        </Badge>
+      </div>
+      <div className="mt-3 space-y-1 text-sm text-muted">
+        <p className="flex items-center gap-2">
+          <Icon name="id-card" size={13} /> {teacher.employeeId}
+        </p>
+        <p className="flex items-center gap-2">
+          <Icon name="phone" size={13} /> {teacher.contact || "—"}
+        </p>
+      </div>
+      <div className="mt-4 flex items-center justify-end gap-1.5">
+        <Link
+          href={`/super-admin/teachers/${teacher.id}`}
+          aria-label={`View ${teacher.name}`}
+          title="View"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-slate-500 hover:border-brand-300 hover:text-brand-600"
+        >
+          <Icon name="eye" size={14} />
+        </Link>
+        <button
+          type="button"
+          aria-label={`Edit ${teacher.name}`}
+          title="Edit"
+          disabled={!canEdit}
+          onClick={onEdit}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-slate-500 hover:border-brand-300 hover:text-brand-600 disabled:opacity-40"
+        >
+          <Icon name="pencil" size={14} />
+        </button>
+        <button
+          type="button"
+          aria-label={`Delete ${teacher.name}`}
+          title="Delete"
+          disabled={!canDelete}
+          onClick={onDelete}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-slate-500 hover:border-critical hover:text-critical disabled:opacity-40"
+        >
+          <Icon name="trash" size={14} />
+        </button>
+      </div>
+    </Card>
   );
 }
