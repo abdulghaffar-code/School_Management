@@ -171,7 +171,15 @@ async function listStudentAttendance(query, campusScope) {
   const where = {
     ...(query.classSectionId ? { classSectionId: query.classSectionId } : {}),
     ...(query.studentId ? { studentId: query.studentId } : {}),
-    ...(query.date ? { date: toDateOnly(query.date) } : {}),
+    ...(query.from || query.to
+      ? {
+          date: {
+            ...(query.from ? { gte: toDateOnly(query.from) } : {}),
+            ...(query.to ? { lte: toDateOnly(query.to) } : {}),
+          },
+        }
+      : {}),
+    ...(query.date && !query.from && !query.to ? { date: toDateOnly(query.date) } : {}),
     ...(effectiveCampusId ? { student: { campusId: effectiveCampusId } } : {}),
   };
   const [rows, total] = await Promise.all([
@@ -275,6 +283,10 @@ async function monthlyPercentages(model, idField, entityId, monthsBack, now) {
       month: start.getUTCMonth() + 1,
       year: start.getUTCFullYear(),
       percent: totalCount > 0 ? Math.round((presentCount / totalCount) * 100) : null,
+      // Day counts power the profile panel's "how many days present this
+      // month / this year" figures.
+      presentDays: presentCount,
+      totalDays: totalCount,
     });
   }
   return monthly;

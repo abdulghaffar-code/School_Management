@@ -27,6 +27,10 @@ const listStudentAttendanceQuerySchema = paginationQuerySchema.extend({
   classSectionId: z.string().trim().min(1).optional(),
   studentId: z.string().trim().min(1).optional(),
   date: z.coerce.date().optional(),
+  // Date-range variant (from/to) — the mark-attendance page uses it to
+  // color every day of the visible calendar month that has records.
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
   campusId: z.string().trim().min(1).optional(),
 });
 

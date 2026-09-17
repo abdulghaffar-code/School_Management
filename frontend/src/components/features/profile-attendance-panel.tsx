@@ -22,12 +22,14 @@ function currentAcademicYearLabel() {
 }
 
 /** One month tile in the overview grid — label, year tag for older
- * months, present/absent days count, and the attendance percentage. */
+ * months, present-days-out-of-marked-days, and the attendance percentage. */
 function MonthTile({
   label,
   month,
   year,
   percent,
+  presentDays,
+  totalDays,
   selected,
   onClick,
 }: {
@@ -35,6 +37,8 @@ function MonthTile({
   month: number;
   year: number;
   percent: number;
+  presentDays?: number;
+  totalDays?: number;
   selected: boolean;
   onClick: () => void;
 }) {
@@ -51,6 +55,13 @@ function MonthTile({
         <span className="ml-1 text-[10px] font-medium text-muted">{String(year).slice(2)}</span>
       </span>
       <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${toneForPercent(percent)}`}>{percent}%</span>
+      {totalDays ? (
+        <span className="text-[10px] font-semibold text-muted">
+          {presentDays}/{totalDays} days
+        </span>
+      ) : (
+        <span className="text-[10px] font-medium text-slate-400">No data</span>
+      )}
       <span className="sr-only">{`${label} ${month} ${year}`}</span>
     </button>
   );
@@ -107,23 +118,37 @@ export function ProfileAttendancePanel({
 
   // The visible month tiles: either the selected year's months (full
   // history) or the default recent strip (the API's monthlySummary).
-  const visibleTiles: { label: string; month: number; year: number; percent: number; monthsAgo: number }[] = selectedYear
-    ? (years.find((y) => y.year === selectedYear)?.months ?? []).map((m) => ({
-        label: m.label,
-        month: m.month,
-        year: m.year,
-        percent: m.percent,
-        // Reconstruct the monthsAgo offset so clicking a tile loads its
-        // calendar: distance back from the current month.
-        monthsAgo: (new Date().getFullYear() - m.year) * 12 + (new Date().getMonth() + 1 - m.month),
-      }))
-    : monthlySummary.map((entry, index) => ({
-        label: entry.label,
-        month: 0,
-        year: new Date().getFullYear(),
-        percent: entry.percent,
-        monthsAgo: monthlySummary.length - 1 - index,
-      }));
+  const visibleTiles: { label: string; month: number; year: number; percent: number; presentDays?: number; totalDays?: number; monthsAgo: number }[] =
+    selectedYear
+      ? (years.find((y) => y.year === selectedYear)?.months ?? []).map((m) => ({
+          label: m.label,
+          month: m.month,
+          year: m.year,
+          percent: m.percent,
+          presentDays: m.presentDays,
+          totalDays: m.totalDays,
+          // Reconstruct the monthsAgo offset so clicking a tile loads its
+          // calendar: distance back from the current month.
+          monthsAgo: (new Date().getFullYear() - m.year) * 12 + (new Date().getMonth() + 1 - m.month),
+        }))
+      : monthlySummary.map((entry, index) => ({
+          label: entry.label,
+          month: 0,
+          year: new Date().getFullYear(),
+          percent: entry.percent,
+          presentDays: undefined,
+          totalDays: undefined,
+          monthsAgo: monthlySummary.length - 1 - index,
+        }));
+
+  // Year rollup — how many days present/absent across the whole selected
+  // year (from the full-history fetch), answering "year me kitne din aya".
+  const yearMonths = selectedYear ? (years.find((y) => y.year === selectedYear)?.months ?? []) : [];
+  const yearPresent = yearMonths.reduce((sum, m) => sum + (m.presentDays ?? 0), 0);
+  const yearTotal = yearMonths.reduce((sum, m) => sum + (m.totalDays ?? 0), 0);
+  // The recent (non-year) view's rollup comes from the summary strip.
+  const recentPresent = monthlySummary.reduce((sum, m) => sum + (m.presentDays ?? 0), 0);
+  const recentTotal = monthlySummary.reduce((sum, m) => sum + (m.totalDays ?? 0), 0);
 
   return (
     <div className="mt-5 space-y-5">
@@ -173,11 +198,46 @@ export function ProfileAttendancePanel({
                 month={tile.month}
                 year={tile.year}
                 percent={tile.percent}
+                presentDays={tile.presentDays}
+                totalDays={tile.totalDays}
                 selected={tile.monthsAgo === monthsAgo}
                 onClick={() => setMonthsAgo(tile.monthsAgo)}
               />
             ))}
           </div>
+
+          {/* Year-at-a-glance rollup — "is saal kitne din aya" ka jawab.
+           * Recent view rolls up the 6-month strip instead. */}
+          {(() => {
+            const present = selectedYear ? yearPresent : recentPresent;
+            const total = selectedYear ? yearTotal : recentTotal;
+            const rate = total > 0 ? Math.round((present / total) * 100) : null;
+            if (total === 0) return null;
+            return (
+              <Card className="p-5">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-bold text-navy-900">{selectedYear ? `${selectedYear} Summary` : "Last 6 Months Summary"}</p>
+                    <p className="text-xs text-muted">Every marked day across the period, rolled up.</p>
+                  </div>
+                  <div className="flex items-center gap-6">
+                    <div className="text-center">
+                      <p className="text-xs font-semibold text-good">Present Days</p>
+                      <p className="text-2xl font-extrabold text-good">{present}</p>
+                    </div>
+                    <div className="text-center">
+                      <p className="text-xs font-semibold text-critical">Absent Days</p>
+                      <p className="text-2xl font-extrabold text-critical">{total - present}</p>
+                    </div>
+                    <div className="text-center">
+                      <p className="text-xs font-semibold text-muted">Rate</p>
+                      <p className={`text-2xl font-extrabold ${toneForPercent(rate ?? 0).split(" ")[1]}`}>{rate}%</p>
+                    </div>
+                  </div>
+                </div>
+              </Card>
+            );
+          })()}
 
           {/* Detail calendar + month stats */}
           <div className="grid gap-5 lg:grid-cols-[1.6fr_1fr]">

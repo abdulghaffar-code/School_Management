@@ -5,10 +5,13 @@ interface ApiAttendanceSummary {
   monthLabel: string;
   periodYear: number;
   periodMonth: number; // 1-12
-  monthlySummary: { label: string; percent: number | null }[];
+  monthlySummary: { label: string; percent: number | null; presentDays?: number; totalDays?: number }[];
   /** Only present when all=true — year-grouped month blocks for the
    * profile panel's full-history year selector. */
-  years?: { year: number; months: { label: string; month: number; year: number; percent: number | null }[] }[];
+  years?: {
+    year: number;
+    months: { label: string; month: number; year: number; percent: number | null; presentDays?: number; totalDays?: number }[];
+  }[];
   days: { day: number; status: string }[];
 }
 
@@ -20,14 +23,14 @@ export interface CalendarDay {
 
 export interface AttendanceYearBlock {
   year: number;
-  months: { label: string; month: number; year: number; percent: number }[];
+  months: { label: string; month: number; year: number; percent: number; presentDays?: number; totalDays?: number }[];
 }
 
 export interface AttendanceSummary {
   monthLabel: string;
   periodYear: number;
   periodMonth: number;
-  monthlySummary: { label: string; percent: number }[];
+  monthlySummary: { label: string; percent: number; presentDays?: number; totalDays?: number }[];
   /** Year-grouped overview (all=true responses only). */
   years: AttendanceYearBlock[];
   days: CalendarDay[];
@@ -63,10 +66,22 @@ function mapSummary(raw: ApiAttendanceSummary): AttendanceSummary {
     monthLabel: raw.monthLabel,
     periodYear: raw.periodYear,
     periodMonth: raw.periodMonth,
-    monthlySummary: raw.monthlySummary.map((m) => ({ label: m.label, percent: m.percent ?? 0 })),
+    monthlySummary: raw.monthlySummary.map((m) => ({
+      label: m.label,
+      percent: m.percent ?? 0,
+      presentDays: m.presentDays,
+      totalDays: m.totalDays,
+    })),
     years: (raw.years ?? []).map((y) => ({
       year: y.year,
-      months: y.months.map((m) => ({ label: m.label, month: m.month, year: m.year, percent: m.percent ?? 0 })),
+      months: y.months.map((m) => ({
+        label: m.label,
+        month: m.month,
+        year: m.year,
+        percent: m.percent ?? 0,
+        presentDays: m.presentDays,
+        totalDays: m.totalDays,
+      })),
     })),
     days: toCalendarDays(raw.days, raw.periodYear, raw.periodMonth),
   };
@@ -121,6 +136,20 @@ export function useClassAttendance(classSectionId: string, date: string) {
     queryKey: ["attendance", "class", classSectionId, date],
     queryFn: () => apiFetch<ApiStudentAttendanceRow[]>("/attendance/students", { query: { classSectionId, date, pageSize: 100 } }),
     enabled: !!classSectionId && !!date,
+  });
+}
+
+/** Every attendance record for a class within a date range — the
+ * mark-attendance calendar uses it to tint each day that already has
+ * records (green), so the user sees at a glance which dates are done.
+ * Uses the backend's from/to range filter; pageSize 500 covers a month
+ * (31 days x roster) comfortably. */
+export function useClassAttendanceRange(classSectionId: string, from: string, to: string) {
+  return useQuery({
+    queryKey: ["attendance", "class-range", classSectionId, from, to],
+    queryFn: () =>
+      apiFetch<ApiStudentAttendanceRow[]>("/attendance/students", { query: { classSectionId, from, to, pageSize: 500 } }),
+    enabled: !!classSectionId && !!from && !!to,
   });
 }
 

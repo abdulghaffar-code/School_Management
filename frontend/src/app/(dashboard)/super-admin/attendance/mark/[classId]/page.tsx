@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState } from "react";
+import { use, useMemo, useState } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Card } from "@/components/ui/card";
@@ -19,7 +19,7 @@ import {
 import { useToast, Toast } from "@/components/ui/toast";
 import { useClassSection } from "@/lib/api/classSections";
 import { useStudents } from "@/lib/api/students";
-import { useClassAttendance, useMarkStudentAttendance } from "@/lib/api/attendance";
+import { useClassAttendance, useClassAttendanceRange, useMarkStudentAttendance } from "@/lib/api/attendance";
 import { classLabel } from "@/lib/class-label";
 import { useHolidays } from "@/lib/api/holidays";
 import { useWorkingDays } from "@/lib/api/timetable";
@@ -58,6 +58,24 @@ export default function ManageAttendancePage({ params }: { params: Promise<{ cla
   const { toast, showToast, dismiss } = useToast();
   const { data: holidays = [] } = useHolidays();
   const { data: workingDays } = useWorkingDays();
+
+  // Which month the calendar is showing — its records and holidays are
+  // fetched lazily so browsing back months tints only that month's days.
+  const [visibleMonth, setVisibleMonth] = useState(() => {
+    const d = new Date();
+    return { year: d.getFullYear(), monthIndex0: d.getMonth() };
+  });
+  const rangeFrom = `${visibleMonth.year}-${String(visibleMonth.monthIndex0 + 1).padStart(2, "0")}-01`;
+  const rangeTo = `${visibleMonth.year}-${String(visibleMonth.monthIndex0 + 1).padStart(2, "0")}-31`;
+  const { data: monthRecords = [] } = useClassAttendanceRange(classId, rangeFrom, rangeTo);
+  // Day -> has records. Any record on that date (any student) means the
+  // day was processed, so the calendar tints it green.
+  const recordedDays = useMemo(() => {
+    const set = new Set<string>();
+    for (const row of monthRecords) set.add(row.date.slice(0, 10));
+    return set;
+  }, [monthRecords]);
+  const holidayDates = useMemo(() => new Set(holidays.map((h) => h.date)), [holidays]);
 
   const checkDateBlocked = (iso: string): { blocked: boolean; reason?: string } => {
     if (iso > todayIso()) return { blocked: true, reason: "Attendance cannot be marked for a future date" };
@@ -156,7 +174,15 @@ export default function ManageAttendancePage({ params }: { params: Promise<{ cla
 
       <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
         <div className="space-y-4">
-          <Calendar value={date} onChange={setDate} disabledDates={checkDateBlocked} />
+          <Calendar
+            value={date}
+            onChange={setDate}
+            disabledDates={checkDateBlocked}
+            markedDates={Object.fromEntries([...recordedDays].map((iso) => [Number(iso.slice(8, 10)), "var(--color-good)"]))}
+            holidayDates={holidayDates}
+            nonWorkingWeekdays={workingDays ? [0, 1, 2, 3, 4, 5, 6].filter((d) => !workingDays.includes(WEEKDAY_NAMES[d])) : [6]}
+            onVisibleMonthChange={(year, monthIndex0) => setVisibleMonth({ year, monthIndex0 })}
+          />
           <Card className="p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted">Selected Date</p>
             <p className="mt-1 text-base font-bold text-navy-900">{formatLongDate(date)}</p>
