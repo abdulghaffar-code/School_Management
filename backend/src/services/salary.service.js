@@ -216,6 +216,86 @@ async function paySalary(recordId, { amount, method }, actorUserId, req, campusS
 }
 
 /**
+ * Pays every pending/partially-paid salary record for the current payroll
+ * month in ONE transaction — the "Pay All" button. Already-paid records
+ * are skipped, partial payments are topped up to full, and the whole
+ * batch either succeeds or rolls back together (no half-paid month).
+ * Campus scope respected; audit log + teacher notification per payment.
+ */
+async function payAllSalaries({ method }, actorUserId, req, campusScope) {
+  const now = new Date();
+  const periodYear = now.getFullYear();
+  const periodMonth = now.getMonth() + 1;
+
+  // Pre-read the eligible records outside the transaction so the summary
+  // modal can show what WOULD be paid; the transaction re-checks each one,
+  // so a record paid between preview and confirm stays safe.
+  const candidates = await prisma.teacherSalaryRecord.findMany({
+    where: {
+      periodYear,
+      periodMonth,
+      status: { in: ["PENDING", "PARTIALLY_PAID"] },
+      ...(campusScope ? { campusId: campusScope } : {}),
+    },
+    include: { payments: true, teacher: true },
+    orderBy: { teacherId: "asc" },
+  });
+  const previewTotal = candidates.reduce((sum, r) => sum + Math.max(0, Number(r.amount) - sumPayments(r.payments)), 0);
+
+  const result = await prisma.$transaction(async (tx) => {
+    let paidCount = 0;
+    let totalAmount = 0;
+    const paid = [];
+    for (const candidate of candidates) {
+      // Re-read inside the transaction — status/payments may have changed.
+      const record = await tx.teacherSalaryRecord.findUnique({
+        where: { id: candidate.id },
+        include: { payments: true, teacher: true },
+      });
+      if (!record || record.status === "PAID") continue;
+      const remaining = Number(record.amount) - sumPayments(record.payments);
+      if (remaining <= CENTS_EPSILON) continue;
+
+      await tx.salaryPayment.create({
+        data: { salaryRecordId: record.id, amount: remaining, method, recordedByUserId: actorUserId },
+      });
+      await tx.teacherSalaryRecord.update({ where: { id: record.id }, data: { status: "PAID" } });
+      await tx.teacher.update({ where: { id: record.teacherId }, data: { salaryStatus: "PAID" } });
+
+      paidCount += 1;
+      totalAmount += remaining;
+      paid.push(record);
+    }
+    return { paidCount, totalAmount, paid };
+  });
+
+  // Audit + notify after commit — one log entry per payment made.
+  for (const record of result.paid) {
+    const remaining = Number(record.amount) - sumPayments(record.payments);
+    await writeAuditLog({
+      actorUserId,
+      action: "PAY_SALARY",
+      entityType: "TeacherSalaryRecord",
+      entityId: record.id,
+      afterData: { method, amount: remaining, status: "PAID", bulk: true },
+      req,
+    });
+    await notifySalaryPaymentReceipt(record, remaining, method, actorUserId, req);
+  }
+
+  return {
+    periodYear,
+    periodMonth,
+    method,
+    paidCount: result.paidCount,
+    skippedCount: candidates.length - result.paidCount,
+    totalAmount: result.totalAmount,
+    previewCount: candidates.length,
+    previewTotal,
+  };
+}
+
+/**
  * One salary record, receipt-shaped — but only if it belongs to the given
  * teacherId. 404s otherwise rather than 403ing, same "don't confirm another
  * teacher's record even exists" reasoning as getMyFeeTransactionById. Backs
@@ -371,6 +451,7 @@ module.exports = {
   getTeacherSalaryAmountHistory,
   listSalaryRecords,
   paySalary,
+  payAllSalaries,
   getSalaryRecordForTeacher,
   serializeSalaryRecord,
 };

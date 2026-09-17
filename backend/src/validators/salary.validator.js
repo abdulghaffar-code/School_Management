@@ -14,4 +14,11 @@ const paySalarySchema = z.object({
   amount: z.coerce.number().positive().optional(),
 });
 
-module.exports = { listSalariesQuerySchema, paySalarySchema };
+// The bulk "Pay All" action: same method applied to every pending or
+// partially-paid current-month record. Amounts aren't accepted here —
+// each record always pays its own remaining balance.
+const payAllSalariesSchema = z.object({
+  method: z.enum(["CASH", "BANK_TRANSFER", "CARD", "ONLINE", "CHEQUE", "OTHER"]),
+});
+
+module.exports = { listSalariesQuerySchema, paySalarySchema, payAllSalariesSchema };

@@ -17,4 +17,9 @@ const pay = asyncHandler(async (req, res) => {
   sendSuccess(res, 200, record);
 });
 
-module.exports = { list, overview, pay };
+const payAll = asyncHandler(async (req, res) => {
+  const summary = await salaryService.payAllSalaries(req.body, req.user.id, req, req.campusScope);
+  sendSuccess(res, 200, summary);
+});
+
+module.exports = { list, overview, pay, payAll };

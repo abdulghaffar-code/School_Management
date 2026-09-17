@@ -12,6 +12,7 @@ import { Table, THead, Th, Tr, Td } from "@/components/ui/table";
 import { useToast, Toast } from "@/components/ui/toast";
 import { useSalaryOverview, useFullTeacherSalaryHistory } from "@/lib/api/salaries";
 import { PaySalaryModal } from "@/components/features/pay-salary-modal";
+import { PayAllSalariesModal } from "@/components/features/pay-all-salaries-modal";
 import { SetSalaryModal } from "@/components/features/set-salary-modal";
 import { useActiveCampusFilter } from "@/lib/session";
 import type { SalaryOverviewRow } from "@/lib/api/salaries";
@@ -189,6 +190,7 @@ export function SalaryManagement() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "PAID" | "PARTIALLY_PAID" | "PENDING">("all");
   const [payTarget, setPayTarget] = useState<SalaryOverviewRow | null>(null);
+  const [payAllOpen, setPayAllOpen] = useState(false);
   const [setTarget, setSetTarget] = useState<SalaryOverviewRow | null>(null);
   const [expandedTeacherId, setExpandedTeacherId] = useState<string | null>(null);
   const { toast, showToast, dismiss } = useToast();
@@ -240,6 +242,12 @@ export function SalaryManagement() {
               <option value="PENDING">Pending</option>
             </Select>
           </div>
+          {/* Bulk payroll: one click pays every pending/partial current-month
+           * salary; the modal previews count + total before confirming. */}
+          <Button onClick={() => setPayAllOpen(true)} disabled={pendingTotal <= 0}>
+            <Icon name="wallet" size={15} />
+            Pay All Salaries
+          </Button>
         </div>
 
         {isLoading ? (
@@ -337,6 +345,12 @@ export function SalaryManagement() {
             `A payment for ${payTarget.teacherName} has been recorded.`,
           )
         }
+      />
+      <PayAllSalariesModal
+        open={payAllOpen}
+        rows={rows}
+        onClose={() => setPayAllOpen(false)}
+        onPaid={() => showToast("Bulk payment complete", "All pending salaries have been paid.")}
       />
       <SetSalaryModal
         row={setTarget}

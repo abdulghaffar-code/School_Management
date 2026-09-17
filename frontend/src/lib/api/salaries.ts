@@ -166,6 +166,31 @@ export function usePaySalary() {
   });
 }
 
+export interface PayAllSummary {
+  periodYear: number;
+  periodMonth: number;
+  method: string;
+  paidCount: number;
+  skippedCount: number;
+  totalAmount: number;
+  previewCount: number;
+  previewTotal: number;
+}
+
+/** Bulk "Pay All" — pays every pending/partially-paid current-month
+ * salary in one backend transaction; returns a summary of what happened. */
+export function usePayAllSalaries() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ method }: { method: string }) =>
+      apiFetch<PayAllSummary>("/salaries/pay-all", { method: "POST", body: { method } }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["salaries"] });
+      queryClient.invalidateQueries({ queryKey: ["teachers"] });
+    },
+  });
+}
+
 export interface SalaryOverviewRow {
   teacherId: string;
   teacherName: string;

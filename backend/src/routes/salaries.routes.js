@@ -4,7 +4,7 @@ const { authenticate } = require("../middleware/authenticate");
 const { requirePermission } = require("../middleware/authorize");
 const { scopeCampus } = require("../middleware/scopeCampus");
 const { validate } = require("../middleware/validate");
-const { listSalariesQuerySchema, paySalarySchema } = require("../validators/salary.validator");
+const { listSalariesQuerySchema, paySalarySchema, payAllSalariesSchema } = require("../validators/salary.validator");
 
 const router = express.Router();
 
@@ -21,6 +21,15 @@ router.post(
   requirePermission("payroll.paySalary", "create"),
   validate(paySalarySchema),
   salaryController.pay,
+);
+// Bulk "Pay All" — one segment ("/pay-all"), so it can't be shadowed by
+// "/:recordId/pay" (two segments); kept adjacent for readability.
+router.post(
+  "/pay-all",
+  requirePermission("payroll", "create"),
+  requirePermission("payroll.paySalary", "create"),
+  validate(payAllSalariesSchema),
+  salaryController.payAll,
 );
 
 module.exports = router;
