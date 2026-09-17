@@ -565,7 +565,7 @@ function ClassRosterContent({ classId }: { classId: string }) {
                 </div>
                 <Button onClick={() => setModalOpen(true)}>
                   <Icon name="plus" size={15} />
-                  Add New Student to Class
+                  Add New Student
                 </Button>
               </div>
 

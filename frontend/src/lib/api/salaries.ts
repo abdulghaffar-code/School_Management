@@ -10,11 +10,12 @@ const STATUS_LABEL: Record<ApiSalaryStatus, MonthlySalaryRecord["status"]> = {
   PENDING: "Pending",
 };
 
-interface ApiSalaryPayment {
+export interface ApiSalaryPayment {
   id: string;
   amount: number;
   method: string;
   paidAt: string;
+  recordedBy?: string | null;
 }
 
 interface ApiMonthlySalaryRecord {
@@ -33,7 +34,12 @@ interface ApiMonthlySalaryRecord {
 }
 
 function mapRecord(r: ApiMonthlySalaryRecord): MonthlySalaryRecord {
-  return { ...r, status: STATUS_LABEL[r.status], paidOn: r.paidOn ? formatDisplayDate(r.paidOn) : undefined };
+  return {
+    ...r,
+    status: STATUS_LABEL[r.status],
+    paidOn: r.paidOn ? formatDisplayDate(r.paidOn) : undefined,
+    payments: r.payments.map((p) => ({ ...p, amount: Number(p.amount), paidAt: formatDisplayDate(p.paidAt) })),
+  };
 }
 
 /** A teacher's full monthly salary ledger — used by both their profile

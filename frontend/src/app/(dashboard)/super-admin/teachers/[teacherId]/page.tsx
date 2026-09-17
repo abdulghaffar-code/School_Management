@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, use, useState } from "react";
+import { Fragment, Suspense, use, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/layout/app-shell";
@@ -59,6 +59,7 @@ function TeacherProfileContent({ teacherId }: { teacherId: string }) {
   const [transferOpen, setTransferOpen] = useState(false);
   const [payTarget, setPayTarget] = useState<SalaryOverviewRow | null>(null);
   const [expandedYears, setExpandedYears] = useState<Set<number>>(new Set());
+  const [expandedPaymentIds, setExpandedPaymentIds] = useState<Set<string>>(new Set());
   const { toast, showToast, dismiss } = useToast();
   const { user } = useSession();
 
@@ -67,6 +68,18 @@ function TeacherProfileContent({ teacherId }: { teacherId: string }) {
       const next = new Set(prev);
       if (next.has(year)) next.delete(year);
       else next.add(year);
+      return next;
+    });
+  };
+
+  // Which month rows' per-payment history is expanded. Keyed by the
+  // salary record id — not the month label — so two rows never collide
+  // across year groups.
+  const togglePaymentHistory = (recordId: string) => {
+    setExpandedPaymentIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(recordId)) next.delete(recordId);
+      else next.add(recordId);
       return next;
     });
   };
@@ -224,7 +237,8 @@ function TeacherProfileContent({ teacherId }: { teacherId: string }) {
                         </THead>
                         <tbody>
                           {yearGroup.months.map((record) => (
-                            <Tr key={record.month}>
+                            <Fragment key={record.id}>
+                            <Tr>
                               <Td className="font-medium">{record.month}</Td>
                               <Td>PKR {record.amount.toLocaleString()}</Td>
                               <Td className="text-good">{record.paidAmount > 0 ? `PKR ${record.paidAmount.toLocaleString()}` : "—"}</Td>
@@ -244,33 +258,70 @@ function TeacherProfileContent({ teacherId }: { teacherId: string }) {
                                 {record.paidOn ? `${record.paidOn}${record.paidTime ? `, ${record.paidTime}` : ""}` : "Not paid yet"}
                               </Td>
                               <Td className="text-right">
-                                {record.remainingAmount > 0 && (
-                                  <Button
-                                    size="sm"
-                                    onClick={() =>
-                                      setPayTarget({
-                                        teacherId: teacher.id,
-                                        teacherName: teacher.name,
-                                        employeeId: teacher.employeeId,
-                                        department: teacher.department,
-                                        photoSeed: teacher.photoSeed,
-                                        recordId: record.id,
-                                        periodYear: record.periodYear,
-                                        periodMonth: record.periodMonth,
-                                        amount: record.amount,
-                                        paidAmount: record.paidAmount,
-                                        remainingAmount: record.remainingAmount,
-                                        status: record.status,
-                                        totalOwed,
-                                      })
-                                    }
-                                  >
-                                    <Icon name="wallet" size={13} />
-                                    Pay
-                                  </Button>
-                                )}
+                                <span className="inline-flex items-center justify-end gap-2">
+                                  {/* Expandable per-payment history — a month
+                                   * settled across several partial payments
+                                   * shows every one of them: amount, method,
+                                   * exact date/time, and who recorded it. */}
+                                  {record.payments.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => togglePaymentHistory(record.id)}
+                                      aria-label={`${expandedPaymentIds.has(record.id) ? "Hide" : "Show"} payment history for ${record.month}`}
+                                      title="Payment history"
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
+                                    >
+                                      <Icon name={expandedPaymentIds.has(record.id) ? "chevron-up" : "chevron-down"} size={15} />
+                                    </button>
+                                  )}
+                                  {record.remainingAmount > 0 && (
+                                    <Button
+                                      size="sm"
+                                      onClick={() =>
+                                        setPayTarget({
+                                          teacherId: teacher.id,
+                                          teacherName: teacher.name,
+                                          employeeId: teacher.employeeId,
+                                          department: teacher.department,
+                                          photoSeed: teacher.photoSeed,
+                                          recordId: record.id,
+                                          periodYear: record.periodYear,
+                                          periodMonth: record.periodMonth,
+                                          amount: record.amount,
+                                          paidAmount: record.paidAmount,
+                                          remainingAmount: record.remainingAmount,
+                                          status: record.status,
+                                          totalOwed,
+                                        })
+                                      }
+                                    >
+                                      <Icon name="wallet" size={13} />
+                                      Pay
+                                    </Button>
+                                  )}
+                                </span>
                               </Td>
                             </Tr>
+                            {expandedPaymentIds.has(record.id) && record.payments.length > 0 && (
+                              <tr>
+                                <td colSpan={7} className="bg-slate-50 px-4 py-3">
+                                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                                    {record.month} — payment history ({record.payments.length})
+                                  </p>
+                                  <div className="overflow-hidden rounded-lg border border-border bg-white">
+                                    {record.payments.map((payment) => (
+                                      <div key={payment.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5 text-sm last:border-0">
+                                        <span className="font-semibold text-navy-900">PKR {payment.amount.toLocaleString()}</span>
+                                        <span className="text-muted">{payment.method.replace("_", " ")}</span>
+                                        <span className="text-muted">{payment.paidAt}</span>
+                                        <span className="text-muted">{payment.recordedBy ? `Received by ${payment.recordedBy}` : ""}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                            </Fragment>
                           ))}
                         </tbody>
                       </Table>

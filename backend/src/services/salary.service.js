@@ -243,7 +243,13 @@ async function getSalaryRecordForTeacher(recordId, teacherId) {
  * never drift apart in shape. */
 async function buildMonthLedgerRow(teacherId, d) {
   const record = await ensureMonthlySalaryRecord(teacherId, d.getFullYear(), d.getMonth() + 1);
-  const payments = await prisma.salaryPayment.findMany({ where: { salaryRecordId: record.id }, orderBy: { paidAt: "desc" } });
+  const payments = await prisma.salaryPayment.findMany({
+    where: { salaryRecordId: record.id },
+    orderBy: { paidAt: "desc" },
+    // recordedByUser powers the "Received By" column on the profile's
+    // payment history — who actually recorded each disbursement.
+    include: { recordedByUser: { select: { name: true } } },
+  });
   const paidAmount = sumPayments(payments);
   const latestPayment = payments[0];
 
@@ -259,7 +265,16 @@ async function buildMonthLedgerRow(teacherId, d) {
     paidOn: latestPayment?.paidAt,
     paidDay: latestPayment ? latestPayment.paidAt.toLocaleDateString("en-US", { weekday: "long" }) : undefined,
     paidTime: latestPayment ? latestPayment.paidAt.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }) : undefined,
-    payments: payments.map((p) => ({ id: p.id, amount: Number(p.amount), method: p.method, paidAt: p.paidAt })),
+    payments: payments.map((p) => ({
+      id: p.id,
+      amount: Number(p.amount),
+      method: p.method,
+      paidAt: p.paidAt,
+      // The admin/staff account that recorded this disbursement — the
+      // profile's payment history names who took the money, not just
+      // when and how much. Left null when the recorder was deleted.
+      recordedBy: p.recordedByUser?.name ?? null,
+    })),
   };
 }
 

@@ -276,6 +276,16 @@ export interface MonthlyFeeRecord {
   paidAmount: number;
 }
 
+export interface SalaryPaymentEntry {
+  id: string;
+  amount: number;
+  method: string;
+  /** Display-formatted date the payment was recorded on. */
+  paidAt: string;
+  /** Name of the admin/staff user who recorded this payment, when known. */
+  recordedBy?: string | null;
+}
+
 export interface MonthlySalaryRecord {
   id: string;
   month: string;
@@ -288,4 +298,8 @@ export interface MonthlySalaryRecord {
   paidOn?: string;
   paidDay?: string;
   paidTime?: string;
+  /** Every individual payment applied to this month — a month can be
+   * settled in one go or across several partial payments, and the profile
+   * ledger's history should show each one. */
+  payments: SalaryPaymentEntry[];
 }

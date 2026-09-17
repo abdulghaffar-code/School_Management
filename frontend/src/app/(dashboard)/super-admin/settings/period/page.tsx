@@ -219,6 +219,17 @@ export default function AcademicSchedulesPage() {
                   >
                     {version.scheduleMode === "PER_DAY" ? `Different periods per day — showing ${selectedDay}` : "Same periods every day"}
                   </span>
+                  {/* History lives inside the active schedule's header now —
+                   * the standalone centered button read as a separate
+                   * section rather than part of this card. */}
+                  {versions.length > 1 && (
+                    <Link href="/super-admin/settings/period/history">
+                      <Button variant="outline" size="sm">
+                        <Icon name="history" size={14} />
+                        View Schedule History ({versions.length - 1})
+                      </Button>
+                    </Link>
+                  )}
                   <AssignmentsDropdown
                     open={openAssignmentsFor === version.id}
                     onOpenChange={(next) => setOpenAssignmentsFor(next ? version.id : null)}
@@ -243,16 +254,6 @@ export default function AcademicSchedulesPage() {
             </Card>
             );
           })()}
-          {versions.length > 1 && (
-            <div className="flex justify-center">
-              <Link href="/super-admin/settings/period/history">
-                <Button variant="outline">
-                  <Icon name="history" size={15} />
-                  View Schedule History ({versions.length - 1})
-                </Button>
-              </Link>
-            </div>
-          )}
         </div>
       )}
 

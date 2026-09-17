@@ -53,8 +53,12 @@ function StudentFeeMonthsRows({ student, onCollect }: { student: Student; onColl
 
   return (
     <tr>
+      {/* The expanded ledger must span the table's full width: rendering a
+       * div directly inside <tbody> breaks out of table layout (HTML
+       * parsers hoist it above the table), so the container lives inside a
+       * colSpan-5 <td> and the inner table stretches with w-full. */}
       <td colSpan={5} className="bg-slate-50 px-6 py-4">
-        <div className="overflow-hidden rounded-lg border border-border bg-white">
+        <div className="w-full overflow-hidden rounded-lg border border-border bg-white">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-muted">

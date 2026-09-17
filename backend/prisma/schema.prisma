@@ -234,6 +234,7 @@ model User {
   loginInviteTokens LoginInviteToken[]
   auditLogsAsActor  AuditLog[]         @relation("AuditActor")
   activityAsActor   ActivityLogEntry[] @relation("ActivityActor")
+  salaryPayments    SalaryPayment[]
 
   @@index([campusId])
   @@index([roleId])
@@ -387,16 +388,16 @@ model GradeSubject {
 /// sections of a Grade share the same subjects and fee structure; only
 /// teacher/room/roster differ per section.
 model ClassSection {
-  id           String   @id @default(cuid())
+  id           String             @id @default(cuid())
   code         String
   gradeId      String
-  grade        Grade    @relation(fields: [gradeId], references: [id])
+  grade        Grade              @relation(fields: [gradeId], references: [id])
   campusId     String
-  campus       Campus   @relation(fields: [campusId], references: [id])
+  campus       Campus             @relation(fields: [campusId], references: [id])
   section      String
   subjectFocus String?
   teacherId    String?
-  teacher      Teacher? @relation("HomeroomTeacher", fields: [teacherId], references: [id])
+  teacher      Teacher?           @relation("HomeroomTeacher", fields: [teacherId], references: [id])
   room         String?
   capacity     Int?
   status       ClassSectionStatus @default(ACTIVE)
@@ -404,13 +405,13 @@ model ClassSection {
   /// drag-and-drop, honoured by every class list and picker site-wide.
   /// Falls back to grade displayOrder + section when null (legacy rows
   /// are backfilled by migration).
-  displayOrder Int      @default(0)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  displayOrder Int                @default(0)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
 
-  students       Student[]
-  timetableSlots TimetableSlot[]
-  attendanceRows StudentAttendance[]
+  students          Student[]
+  timetableSlots    TimetableSlot[]
+  attendanceRows    StudentAttendance[]
   activityAsRelated ActivityLogEntry[]
 
   @@unique([gradeId, campusId, section])
@@ -665,17 +666,17 @@ model Expense {
   id                  String   @id @default(cuid())
   category            String
   amount              Decimal  @db.Decimal(12, 2)
-  expenseDate          DateTime @db.Date
-  description          String
-  campusId             String
-  campus               Campus   @relation(fields: [campusId], references: [id])
-  recordedByUserId     String
-  receiptFileId        String?
-  receiptFile          File?    @relation(fields: [receiptFileId], references: [id])
-  reversalOfExpenseId  String?  @unique
-  reversalOf           Expense? @relation("ExpenseReversal", fields: [reversalOfExpenseId], references: [id])
-  reversedBy           Expense? @relation("ExpenseReversal")
-  createdAt            DateTime @default(now())
+  expenseDate         DateTime @db.Date
+  description         String
+  campusId            String
+  campus              Campus   @relation(fields: [campusId], references: [id])
+  recordedByUserId    String
+  receiptFileId       String?
+  receiptFile         File?    @relation(fields: [receiptFileId], references: [id])
+  reversalOfExpenseId String?  @unique
+  reversalOf          Expense? @relation("ExpenseReversal", fields: [reversalOfExpenseId], references: [id])
+  reversedBy          Expense? @relation("ExpenseReversal")
+  createdAt           DateTime @default(now())
 
   @@index([campusId, expenseDate])
 }
@@ -708,6 +709,7 @@ model SalaryPayment {
   method              PaymentMethod
   paidAt              DateTime            @default(now())
   recordedByUserId    String
+  recordedByUser      User                @relation(fields: [recordedByUserId], references: [id])
   reversalOfPaymentId String?             @unique
   reversalOf          SalaryPayment?      @relation("SalaryPaymentReversal", fields: [reversalOfPaymentId], references: [id])
   reversedBy          SalaryPayment?      @relation("SalaryPaymentReversal")
@@ -851,7 +853,7 @@ model BroadcastMessage {
   sentAt              DateTime         @default(now())
 
   deliveries        BroadcastRecipientDelivery[]
-  activityAsRelated ActivityLogEntry[]            @relation("ActivityBroadcast")
+  activityAsRelated ActivityLogEntry[]           @relation("ActivityBroadcast")
 
   @@index([campusId, sentAt])
 }
