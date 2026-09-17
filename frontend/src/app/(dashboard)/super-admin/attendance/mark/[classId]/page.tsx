@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useState } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Card } from "@/components/ui/card";
@@ -78,13 +78,24 @@ export default function ManageAttendancePage({ params }: { params: Promise<{ cla
   // when its contents haven't, which would otherwise re-run this effect
   // and re-trigger a render on every pass.
   const existingSignature = existing.map((row) => `${row.studentId}:${row.status}`).join(",");
-  useEffect(() => {
+  // Re-seed local marks from whatever's already recorded whenever the
+  // selected date (or the recorded data behind it) changes — as a
+  // render-time reset (React's "adjust state when a prop changes"
+  // pattern) rather than an effect, so the stale marks never paint once.
+  const [resetKey, setResetKey] = useState(`${date}|${existingSignature}`);
+  if (resetKey !== `${date}|${existingSignature}`) {
+    setResetKey(`${date}|${existingSignature}`);
     setMarks(Object.fromEntries(existing.map((row) => [row.studentId, fromApiStatus(row.status)])));
     setEditing({});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, existingSignature]);
+  }
 
   const setMark = (studentId: string, status: AttendanceStatus) => setMarks((prev) => ({ ...prev, [studentId]: status }));
+
+  // Bulk seeding: on a normal day nearly everyone is present, so start
+  // every student at "Present" (or "Absent") and flip only the
+  // exceptions. Applies to already-recorded students too, and works for
+  // past dates — it just pre-fills the local marks before saving.
+  const markAll = (status: AttendanceStatus) => setMarks(Object.fromEntries(roster.map((student) => [student.id, status])));
 
   const presentCount = roster.filter((s) => (marks[s.id] ?? "Present") === "Present").length;
 
@@ -159,11 +170,33 @@ export default function ManageAttendancePage({ params }: { params: Promise<{ cla
         </div>
 
         <Card>
-          <div className="flex items-center justify-between border-b border-border px-6 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
             <p className="text-sm font-bold text-navy-900">
               {section.grade}, Section {section.section} Roster
             </p>
-            <span className="text-xs text-muted">{roster.length} students</span>
+            <div className="flex items-center gap-3">
+              {/* Bulk seed buttons — mark everyone, then flip the few
+               * exceptions instead of tapping 30 rows one by one. */}
+              <div className="flex overflow-hidden rounded-lg border border-border" role="group" aria-label="Set everyone's attendance">
+                <button
+                  type="button"
+                  onClick={() => markAll("Present")}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-good transition-colors hover:bg-good-bg"
+                >
+                  <Icon name="check-circle" size={13} />
+                  All Present
+                </button>
+                <button
+                  type="button"
+                  onClick={() => markAll("Absent")}
+                  className="inline-flex items-center gap-1.5 border-l border-border px-3 py-1.5 text-xs font-semibold text-critical transition-colors hover:bg-critical-bg"
+                >
+                  <Icon name="close" size={13} />
+                  All Absent
+                </button>
+              </div>
+              <span className="text-xs text-muted">{roster.length} students</span>
+            </div>
           </div>
 
           {dateBlocked.blocked ? (

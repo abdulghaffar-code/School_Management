@@ -34,7 +34,7 @@ function StudentFeeMonthsRows({ student, onCollect }: { student: Student; onColl
   if (isLoading) {
     return (
       <tr>
-        <td colSpan={5} className="px-6 py-6 text-center text-sm text-muted">
+        <td colSpan={6} className="px-6 py-6 text-center text-sm text-muted">
           Loading fee months...
         </td>
       </tr>
@@ -44,7 +44,7 @@ function StudentFeeMonthsRows({ student, onCollect }: { student: Student; onColl
   if (history.length === 0) {
     return (
       <tr>
-        <td colSpan={5} className="px-6 py-6 text-center text-sm text-muted">
+        <td colSpan={6} className="px-6 py-6 text-center text-sm text-muted">
           No fee months on record yet.
         </td>
       </tr>
@@ -56,8 +56,8 @@ function StudentFeeMonthsRows({ student, onCollect }: { student: Student; onColl
       {/* The expanded ledger must span the table's full width: rendering a
        * div directly inside <tbody> breaks out of table layout (HTML
        * parsers hoist it above the table), so the container lives inside a
-       * colSpan-5 <td> and the inner table stretches with w-full. */}
-      <td colSpan={5} className="bg-slate-50 px-6 py-4">
+       * colSpan-6 <td> and the inner table stretches with w-full. */}
+      <td colSpan={6} className="bg-slate-50 px-6 py-4">
         <div className="w-full overflow-hidden rounded-lg border border-border bg-white">
           <table className="w-full text-sm">
             <thead>
