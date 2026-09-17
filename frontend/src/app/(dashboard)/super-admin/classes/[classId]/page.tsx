@@ -539,9 +539,12 @@ function ClassRosterContent({ classId }: { classId: string }) {
                     onChange={(e) => setSearch(e.target.value)}
                     className="sm:max-w-xs"
                   />
-                  <Toggle checked={unpaidOnly} onChange={setUnpaidOnly} label="Show Unpaid Fee Students Only" />
-                  {/* Row/box switcher — sits just left of "Add New Student
-                   * to Class", the Classes page's grid/rows pattern. */}
+                  <Toggle checked={unpaidOnly} onChange={setUnpaidOnly} label="Unpaid Only" />
+                </div>
+                {/* Row/box switcher lives in the action row, directly left
+                 * of "Add New Student" — the two controls people use
+                 * together stay together. */}
+                <div className="flex items-center gap-3">
                   <div className="flex overflow-hidden rounded-lg border border-border" role="group" aria-label="Roster view mode">
                     <button
                       type="button"
@@ -562,11 +565,11 @@ function ClassRosterContent({ classId }: { classId: string }) {
                       <Icon name="list-checks" size={15} />
                     </button>
                   </div>
+                  <Button onClick={() => setModalOpen(true)}>
+                    <Icon name="plus" size={15} />
+                    Add New Student
+                  </Button>
                 </div>
-                <Button onClick={() => setModalOpen(true)}>
-                  <Icon name="plus" size={15} />
-                  Add New Student
-                </Button>
               </div>
 
               {roster.length === 0 ? (
