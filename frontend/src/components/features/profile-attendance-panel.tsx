@@ -136,8 +136,8 @@ export function ProfileAttendancePanel({
           month: 0,
           year: new Date().getFullYear(),
           percent: entry.percent,
-          presentDays: undefined,
-          totalDays: undefined,
+          presentDays: entry.presentDays,
+          totalDays: entry.totalDays,
           monthsAgo: monthlySummary.length - 1 - index,
         }));
 
