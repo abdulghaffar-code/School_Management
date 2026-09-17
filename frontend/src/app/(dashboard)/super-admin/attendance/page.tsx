@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useQueries } from "@tanstack/react-query";
 import { PageHeader } from "@/components/layout/app-shell";
@@ -170,7 +170,8 @@ export default function AttendanceOverviewPage() {
                         {section.teacherName}
                       </p>
                     </div>
-                    <Badge tone="neutral">Room {section.room ?? "N/A"}</Badge>
+                    {/* Room shown only when assigned — no "Room N/A" clutter. */}
+                    {section.room ? <Badge tone="neutral">Room {section.room}</Badge> : null}
                     <p className="text-sm text-muted">
                       Students <span className="font-semibold text-navy-900">{present} / {section.studentsEnrolled}</span>
                     </p>
@@ -200,7 +201,7 @@ export default function AttendanceOverviewPage() {
                 <Card key={section.id} className={critical ? "border-critical/50 p-5" : "p-5"}>
                   <div className="flex items-center justify-between">
                     <p className="text-lg font-bold text-navy-900">{section.grade}</p>
-                    <Badge tone="neutral">Room {section.room ?? "N/A"}</Badge>
+                    {section.room ? <Badge tone="neutral">Room {section.room}</Badge> : null}
                   </div>
                   <p className="mt-1 flex items-center gap-1.5 text-sm text-muted">
                     <Icon name="user-check" size={14} />
@@ -276,10 +277,14 @@ function TeachersAttendancePanel({
   // toggle) from one day onto another — both are keyed by teacherId only,
   // not by date, so they'd otherwise silently apply to whichever teacher
   // happens to have the same id's row on the newly selected day.
-  useEffect(() => {
+  // Render-time reset (React's "adjust state when a prop changes" pattern)
+  // instead of an effect, so the stale edit never paints once.
+  const [resetDate, setResetDate] = useState(date);
+  if (resetDate !== date) {
+    setResetDate(date);
     setMarks({});
     setEditing({});
-  }, [date]);
+  }
 
   const checkDateBlocked = (iso: string): { blocked: boolean; reason?: string } => {
     if (iso > todayIso()) return { blocked: true, reason: "Attendance cannot be marked for a future date" };
