@@ -292,6 +292,66 @@ async function monthlyPercentages(model, idField, entityId, monthsBack, now) {
   return monthly;
 }
 
+/** Custom date-range summary for the profile panels' "from–to" search:
+ * aggregates every attendance record in [from, to] into
+ * present/absent/other counts plus a per-day status list — so the UI can
+ * show "kitne din present, kitne absent" for any window the user picks,
+ * not just calendar months. */
+async function getStudentAttendanceRange(studentId, from, to, campusScope) {
+  const student = await prisma.student.findUnique({ where: { id: studentId } });
+  if (!student) throw AppError.notFound("Student not found.");
+  assertInCampusScope(student, campusScope, "Student");
+  return attendanceRangeSummary(prisma.studentAttendance, { studentId }, from, to);
+}
+
+async function getTeacherAttendanceRange(teacherId, from, to, campusScope) {
+  const teacher = await prisma.teacher.findUnique({ where: { id: teacherId } });
+  if (!teacher) throw AppError.notFound("Teacher not found.");
+  assertInCampusScope(teacher, campusScope, "Teacher");
+  return attendanceRangeSummary(prisma.teacherAttendance, { teacherId }, from, to);
+}
+
+/** Shared aggregation for a [from, to] window: counts by status plus a
+ * day-by-day breakdown (newest first). */
+async function attendanceRangeSummary(model, idWhere, from, to) {
+  const fromDate = new Date(`${from}T00:00:00.000Z`);
+  const toDate = new Date(`${to}T00:00:00.000Z`);
+  if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+    throw AppError.badRequest("Invalid date range.");
+  }
+  if (fromDate > toDate) throw AppError.badRequest("From date must be on or before the to date.");
+
+  const rows = await model.findMany({
+    where: { ...idWhere, date: { gte: fromDate, lte: toDate } },
+    orderBy: [{ date: "desc" }],
+  });
+
+  let present = 0;
+  let absent = 0;
+  let other = 0;
+  const dayStatuses = rows.map((row) => {
+    if (row.status === "PRESENT") present += 1;
+    else if (row.status === "ABSENT") absent += 1;
+    else other += 1;
+    return {
+      date: row.date.toISOString().slice(0, 10),
+      weekday: row.date.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }),
+      status: row.status.toLowerCase(),
+    };
+  });
+
+  return {
+    from,
+    to,
+    presentDays: present,
+    absentDays: absent,
+    otherDays: other,
+    markedDays: rows.length,
+    rate: rows.length > 0 ? Math.round((present / rows.length) * 100) : null,
+    days: dayStatuses,
+  };
+}
+
 /** Groups a flat oldest→newest month list into newest-year-first year
  * blocks (months stay oldest→newest inside each year) for the profile
  * attendance panel's year selector. */
@@ -408,5 +468,7 @@ module.exports = {
   listTeacherAttendance,
   getStudentAttendanceSummary,
   getTeacherAttendanceSummary,
+  getStudentAttendanceRange,
+  getTeacherAttendanceRange,
   getAttendanceOverview,
 };

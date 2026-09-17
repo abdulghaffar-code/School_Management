@@ -109,6 +109,39 @@ export function useTeacherAttendanceSummary(teacherId: string, monthsAgo = 0, al
 }
 
 // ---------------------------------------------------------------------------
+// Custom date-range summary (profile panels' from–to search)
+// ---------------------------------------------------------------------------
+
+export interface AttendanceRangeSummary {
+  from: string;
+  to: string;
+  presentDays: number;
+  absentDays: number;
+  otherDays: number;
+  markedDays: number;
+  rate: number | null;
+  days: { date: string; weekday: string; status: string }[];
+}
+
+/** Exact present/absent day counts for any window the user picks —
+ * powered by the same summary endpoints' from/to mode. */
+export function useAttendanceRange(
+  entityType: "student" | "teacher",
+  entityId: string,
+  range: { from: string; to: string } | null,
+) {
+  return useQuery({
+    queryKey: ["attendance-range", entityType, entityId, range?.from, range?.to],
+    queryFn: () =>
+      apiFetch<AttendanceRangeSummary>(
+        entityType === "student" ? `/students/${entityId}/attendance/summary` : `/teachers/${entityId}/attendance`,
+        { query: { from: range!.from, to: range!.to } },
+      ),
+    enabled: !!entityId && !!range,
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Marking attendance (class roster + teacher daily roll)
 // ---------------------------------------------------------------------------
 

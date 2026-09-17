@@ -70,6 +70,13 @@ const setFeeOverride = asyncHandler(async (req, res) => {
 });
 
 const attendanceSummary = asyncHandler(async (req, res) => {
+  // from/to switches to the custom-range mode: an exact present/absent
+  // day count for whatever window the profile panel's "Show Details"
+  // search asks for.
+  if (req.query.from || req.query.to) {
+    const range = await attendanceService.getStudentAttendanceRange(req.params.id, req.query.from, req.query.to, req.campusScope);
+    return sendSuccess(res, 200, range);
+  }
   // all=true widens the overview to the student's entire enrollment and
   // adds the year-grouped summary — the profile page's full-history view.
   const all = req.query.all === "true";

@@ -70,6 +70,12 @@ const archive = asyncHandler(async (req, res) => {
 });
 
 const attendanceSummary = asyncHandler(async (req, res) => {
+  // from/to switches to the custom-range mode — the profile panel's
+  // "Show Details" custom-window search, mirroring the student endpoint.
+  if (req.query.from || req.query.to) {
+    const range = await attendanceService.getTeacherAttendanceRange(req.params.id, req.query.from, req.query.to, req.campusScope);
+    return sendSuccess(res, 200, range);
+  }
   // all=true — full-history view with the year-grouped summary, mirroring
   // the student profile's attendance endpoint.
   const all = req.query.all === "true";
