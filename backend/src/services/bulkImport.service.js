@@ -82,53 +82,145 @@ function buildDataSheet(workbook, sheetName, columns, { genderDropdown = true } 
   return sheet;
 }
 
+// Section header style shared by the Instructions sheet's tables.
+const SECTION_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F1E3C" } };
+const SECTION_FONT = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
+const TABLE_HEADER_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2563EB" } };
+const TABLE_HEADER_FONT = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
+
+/** One row of a column-guide table on the Instructions sheet: column
+ * name, required/optional tag, what to write, and a copyable example. */
+function addColumnGuideRow(sheet, { column, required, what, example }) {
+  const row = sheet.addRow([column, required ? "REQUIRED" : "Optional", what, example]);
+  row.getCell(1).font = { bold: true, size: 10 };
+  const tag = row.getCell(2);
+  tag.font = { bold: true, size: 9, color: { argb: required ? "FFB91C1C" : "FF64748B" } };
+  tag.alignment = { horizontal: "center" };
+  row.getCell(3).font = { size: 10 };
+  row.getCell(3).alignment = { wrapText: true, vertical: "top" };
+  row.getCell(4).font = { size: 10, italic: true, color: { argb: "FF334155" } };
+  return row;
+}
+
+function startSection(sheet, title) {
+  const row = sheet.addRow([title]);
+  row.getCell(1).fill = SECTION_FILL;
+  row.getCell(1).font = SECTION_FONT;
+  return row;
+}
+
+function startTable(sheet, headers) {
+  const row = sheet.addRow(headers);
+  for (let i = 1; i <= headers.length; i++) {
+    row.getCell(i).fill = TABLE_HEADER_FILL;
+    row.getCell(i).font = TABLE_HEADER_FONT;
+  }
+  return row;
+}
+
 function buildInstructionsSheet(workbook, { campuses, grades, departments }) {
-  const sheet = workbook.addWorksheet("Instructions", { properties: { tabColor: { argb: "FF2563EB" } } });
-  sheet.columns = [{ width: 55 }];
+  const sheet = workbook.addWorksheet("Instructions", {
+    properties: { tabColor: { argb: "FF2563EB" } },
+    views: [{ showGridLines: false }],
+  });
+  sheet.columns = [
+    { width: 24 },
+    { width: 12 },
+    { width: 52 },
+    { width: 34 },
+  ];
 
-  sheet.addRow(["EWE School — Bulk Import Template"]).font = { bold: true, size: 14 };
+  // ── Header ──
+  const title = sheet.addRow(["EWE School — Bulk Import Template"]);
+  title.getCell(1).font = { bold: true, size: 16, color: { argb: "FF0F1E3C" } };
+  sheet.addRow(["Fill the Students and/or Teachers sheets (one row per person), then upload this file back on the Students or Teachers page."]).font = {
+    size: 10,
+    italic: true,
+    color: { argb: "FF475569" },
+  };
   sheet.addRow([]);
 
-  sheet.addRow(["Legend"]).font = { bold: true };
-  const requiredLegend = sheet.addRow(["Required field — must be filled in"]);
-  requiredLegend.getCell(1).fill = REQUIRED_FILL;
-  requiredLegend.getCell(1).font = REQUIRED_FONT;
-  const optionalLegend = sheet.addRow(["Optional field — leave blank if not applicable"]);
-  optionalLegend.getCell(1).fill = OPTIONAL_FILL;
-  optionalLegend.getCell(1).font = OPTIONAL_FONT;
+  // ── How it works ──
+  startSection(sheet, "HOW IT WORKS — 4 STEPS");
+  const steps = [
+    ["1", "", "Download is this file — check the reference lists below for exact campus/grade/department spellings.", ""],
+    ["2", "", "Fill the Students and/or Teachers sheets. Column order doesn't matter — headers are matched by name.", ""],
+    ["3", "", "Upload the file back and press the import button for the sheet you filled.", ""],
+    ["4", "", "See the result report — rows with mistakes are listed with reasons; fix only those and re-upload.", ""],
+  ];
+  for (const step of steps) {
+    const row = sheet.addRow(step);
+    row.getCell(1).font = { bold: true, size: 10, color: { argb: "FF2563EB" } };
+    row.getCell(3).font = { size: 10 };
+    row.getCell(3).alignment = { wrapText: true };
+  }
+  const partialNote = sheet.addRow(["", "", "Good to know: the import is row-by-row — a few bad rows never block the good ones. Campuses are never auto-created; Grades, Sections, Departments and Subjects ARE created automatically if new.", ""]);
+  partialNote.getCell(3).font = { size: 9, italic: true, color: { argb: "FF64748B" } };
+  partialNote.getCell(3).alignment = { wrapText: true };
   sheet.addRow([]);
 
-  sheet.addRow(["How this works"]).font = { bold: true };
-  sheet.addRow(["1. Fill in the Students and/or Teachers sheets — one row per person. Leave a sheet empty if you don't need it."]);
-  sheet.addRow(["2. Campus Name must exactly match an existing campus listed below — campuses are never created automatically."]);
-  sheet.addRow(["3. Grade Name, Section, and Department Name are created automatically if they don't already exist."]);
-  sheet.addRow(["4. Gender must be exactly MALE or FEMALE (use the dropdown)."]);
-  sheet.addRow(["5. Upload the filled file back on the Students page. Rows with mistakes are reported individually — the rest still import."]);
+  // ── Students column guide ──
+  startSection(sheet, "STUDENTS SHEET — COLUMN GUIDE");
+  startTable(sheet, ["Column", "", "What to write", "Example"]);
+  addColumnGuideRow(sheet, { column: "Name", required: true, what: "Student's full name", example: "Ahmed Khan" });
+  addColumnGuideRow(sheet, { column: "Gender", required: true, what: "Exactly MALE or FEMALE (dropdown provided)", example: "MALE" });
+  addColumnGuideRow(sheet, { column: "Campus Name", required: true, what: "Copy EXACTLY from the campus list below — never auto-created", example: campuses[0]?.name ?? "EWE Morning School" });
+  addColumnGuideRow(sheet, { column: "Grade Name", required: true, what: "Existing grade, or a new name (auto-created under that campus)", example: "Grade 6" });
+  addColumnGuideRow(sheet, { column: "Section", required: true, what: "1–2 letters, lower-case becomes UPPER", example: "A" });
+  addColumnGuideRow(sheet, { column: "Date of Birth", required: false, what: "Any Excel date format", example: "15-Mar-2012" });
+  addColumnGuideRow(sheet, { column: "Roll No", required: false, what: "Number or text", example: "12" });
+  addColumnGuideRow(sheet, { column: "Guardian Name", required: false, what: "Parent/guardian full name", example: "Imran Khan" });
+  addColumnGuideRow(sheet, { column: "Guardian Phone", required: false, what: "Contact number", example: "0300-1234567" });
+  addColumnGuideRow(sheet, { column: "Guardian Email", required: false, what: "Must be a valid email if filled", example: "imran@example.com" });
+  addColumnGuideRow(sheet, { column: "Student Contact", required: false, what: "Student's own phone", example: "0311-7654321" });
+  addColumnGuideRow(sheet, { column: "Student Email", required: false, what: "Valid email if filled — creates a student login", example: "ahmed@example.com" });
   sheet.addRow([]);
 
-  sheet.addRow(["Existing Campuses (copy the exact spelling)"]).font = { bold: true };
-  if (campuses.length === 0) sheet.addRow(["(none yet — create one first under Settings > Campuses)"]);
-  campuses.forEach((c) => sheet.addRow([c.name]));
+  // ── Teachers column guide ──
+  startSection(sheet, "TEACHERS SHEET — COLUMN GUIDE");
+  startTable(sheet, ["Column", "", "What to write", "Example"]);
+  addColumnGuideRow(sheet, { column: "Name", required: true, what: "Teacher's full name", example: "Zainab Qureshi" });
+  addColumnGuideRow(sheet, { column: "Gender", required: true, what: "Exactly MALE or FEMALE (dropdown provided)", example: "FEMALE" });
+  addColumnGuideRow(sheet, { column: "Department Name", required: true, what: "Existing department, or a new name (auto-created)", example: departments[0]?.name ?? "Islamic Studies Department" });
+  addColumnGuideRow(sheet, { column: "Campus Name", required: true, what: "Copy EXACTLY from the campus list below — never auto-created", example: campuses[0]?.name ?? "EWE Morning School" });
+  addColumnGuideRow(sheet, { column: "Joining Date", required: false, what: "Any Excel date format", example: "15-Jan-2024" });
+  addColumnGuideRow(sheet, { column: "Contact", required: false, what: "Phone number", example: "0300-000-1008" });
+  addColumnGuideRow(sheet, { column: "Email", required: false, what: "Valid email — creates a teacher login (must not already exist)", example: "zainab@example.com" });
+  addColumnGuideRow(sheet, { column: "Subjects", required: false, what: "Comma-separated — new subjects are auto-created", example: "Islamiat, Pak Studies" });
+  addColumnGuideRow(sheet, { column: "Salary Amount", required: false, what: "Number only, no text (0 or blank allowed)", example: "37000" });
+  sheet.addRow([]);
+
+  // ── Reference lists (live data) ──
+  startSection(sheet, "REFERENCE — COPY EXACT SPELLINGS FROM HERE");
+
+  const campusHeader = sheet.addRow(["Campuses (must match exactly)"]);
+  campusHeader.getCell(1).font = { bold: true, size: 10 };
+  if (campuses.length === 0) sheet.addRow(["(none yet — create one first under Settings > Campuses)"]).font = { italic: true, size: 10 };
+  campuses.forEach((c) => sheet.addRow([c.name]).font = { size: 10 });
   sheet.addRow([]);
 
   // Grades are campus-scoped: the same class name can exist per campus with
   // its own subjects/fees, so the reference list is grouped by campus.
-  sheet.addRow(["Existing Grades per Campus (new names typed in the Students sheet are created automatically under that campus)"]).font = { bold: true };
+  const gradeHeader = sheet.addRow(["Grades per Campus (new names in the Students sheet are auto-created)"]);
+  gradeHeader.getCell(1).font = { bold: true, size: 10 };
   const gradesByCampus = new Map();
   for (const g of grades) {
     if (!gradesByCampus.has(g.campusName)) gradesByCampus.set(g.campusName, []);
     gradesByCampus.get(g.campusName).push(g.name);
   }
-  if (gradesByCampus.size === 0) sheet.addRow(["(none yet)"]);
+  if (gradesByCampus.size === 0) sheet.addRow(["(none yet)"]).font = { italic: true, size: 10 };
   for (const [campusName, names] of gradesByCampus) {
-    sheet.addRow([campusName, names.join(", ")]).font = { bold: false };
-    sheet.getCell(sheet.rowCount, 1).font = { italic: true };
+    const row = sheet.addRow([campusName, "", names.join(", ")]);
+    row.getCell(1).font = { italic: true, bold: true, size: 10 };
+    row.getCell(3).font = { size: 10 };
+    row.getCell(3).alignment = { wrapText: true };
   }
   sheet.addRow([]);
 
-  sheet.addRow(["Existing Departments (new names typed in the Teachers sheet are created automatically)"]).font = { bold: true };
-  if (departments.length === 0) sheet.addRow(["(none yet)"]);
-  departments.forEach((d) => sheet.addRow([d.name]));
+  const deptHeader = sheet.addRow(["Departments (new names in the Teachers sheet are auto-created)"]);
+  deptHeader.getCell(1).font = { bold: true, size: 10 };
+  if (departments.length === 0) sheet.addRow(["(none yet)"]).font = { italic: true, size: 10 };
+  departments.forEach((d) => sheet.addRow([d.name]).font = { size: 10 });
 
   return sheet;
 }
