@@ -6,7 +6,7 @@ import { useQueries } from "@tanstack/react-query";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Card } from "@/components/ui/card";
 import { StatCard } from "@/components/ui/stat-card";
-import { SegmentedTabs, PillTabs } from "@/components/ui/pill-tabs";
+import { PillTabs } from "@/components/ui/pill-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -32,6 +32,36 @@ import { useWorkingDays } from "@/lib/api/timetable";
 import { useActiveCampusFilter } from "@/lib/session";
 
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** The full-width row/box view switcher shared by both views — the
+ * Classes page's grid/rows toggle pattern, stretched edge to edge and
+ * sitting under the stat cards. Rendered on both sides of the page so
+ * the switcher looks identical whether Students or Staff is active. */
+function AttendanceViewToggle({ view, setView }: { view: string; setView: (v: string) => void }) {
+  const base = "flex flex-1 items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold";
+  return (
+    <div className="mt-5 flex overflow-hidden rounded-lg border border-border" role="group" aria-label="Attendance view mode">
+      <button
+        type="button"
+        onClick={() => setView("students")}
+        aria-pressed={view === "students"}
+        className={`${base} ${view === "students" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"}`}
+      >
+        <Icon name="users" size={15} />
+        Students
+      </button>
+      <button
+        type="button"
+        onClick={() => setView("teachers")}
+        aria-pressed={view === "teachers"}
+        className={`${base} border-l border-border ${view === "teachers" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"}`}
+      >
+        <Icon name="user-check" size={15} />
+        Staff
+      </button>
+    </div>
+  );
+}
 
 function todayIso() {
   const d = new Date();
@@ -75,7 +105,6 @@ export default function AttendanceOverviewPage() {
       <PageHeader
         title="Attendance Overview"
         description="Select a class or branch to review or mark daily attendance."
-        actions={<SegmentedTabs options={[{ label: "Students", value: "students" }, { label: "Staff", value: "teachers" }]} value={view} onChange={setView} />}
       />
 
       {view === "students" ? (
@@ -86,6 +115,11 @@ export default function AttendanceOverviewPage() {
             <StatCard label="Marked Today" value={`${markedToday} / ${totalEnrolled}`} icon="list-checks" />
             <StatCard label="Attendance Rate" value={`${studentAttendanceRate}%`} icon="trend-up" iconTone="good" />
           </div>
+
+          {/* View switcher — full-width row/box toggle (the Classes page's
+           * grid/rows pattern), sitting under the stat cards so the tabs
+           * don't crowd the page header. */}
+          <AttendanceViewToggle view={view} setView={setView} />
 
           <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {classSections.map((section, index) => {
@@ -127,7 +161,13 @@ export default function AttendanceOverviewPage() {
           </div>
         </>
       ) : (
-        <TeachersAttendancePanel teacherSearch={teacherSearch} setTeacherSearch={setTeacherSearch} showToast={showToast} />
+        <TeachersAttendancePanel
+          teacherSearch={teacherSearch}
+          setTeacherSearch={setTeacherSearch}
+          showToast={showToast}
+          view={view}
+          setView={setView}
+        />
       )}
 
       <Toast toast={toast} onDismiss={dismiss} />
@@ -139,10 +179,14 @@ function TeachersAttendancePanel({
   teacherSearch,
   setTeacherSearch,
   showToast,
+  view,
+  setView,
 }: {
   teacherSearch: string;
   setTeacherSearch: (v: string) => void;
   showToast: (title: string, description?: string, tone?: "good" | "critical") => void;
+  view: string;
+  setView: (v: string) => void;
 }) {
   const campusId = useActiveCampusFilter();
   const { data: teachers = [] } = useTeachers({ campusId });
@@ -220,6 +264,11 @@ function TeachersAttendancePanel({
         <StatCard label="On Leave" value={counts.leave.toString()} icon="calendar-check" iconTone="info" />
         <StatCard label="Absent" value={counts.absent.toString()} icon="alert-triangle" iconTone="critical" />
       </div>
+
+      {/* Same full-width view toggle as the Students view — Staff on the
+       * right, so the switcher looks identical from both sides of the
+       * page. */}
+      <AttendanceViewToggle view={view} setView={setView} />
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[320px_1fr]">
         <div className="space-y-4">

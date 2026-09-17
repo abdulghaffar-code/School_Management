@@ -13,7 +13,6 @@ import { Avatar } from "@/components/ui/avatar";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { Table, THead, Th, Tr, Td } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { ProfileTabs } from "@/components/features/profile-header";
 import { AddStudentModal } from "@/components/features/add-student-modal";
 import { useClassSection, useArchiveClassSection, useDeleteClassSection } from "@/lib/api/classSections";
 import { useStudents, useArchiveStudent } from "@/lib/api/students";
@@ -68,8 +67,15 @@ function RosterRow({
       </Td>
       <Td className="text-right">
         <span className="inline-flex items-center justify-end gap-3">
-          <Link href={`/super-admin/students/${student.id}`} className="text-sm font-semibold text-brand-600 hover:text-brand-700">
-            View Details
+          {/* Eye icon replaces the "View Details" text — one compact,
+           * unambiguous affordance instead of a text link per row. */}
+          <Link
+            href={`/super-admin/students/${student.id}`}
+            aria-label={`View ${student.name}'s details`}
+            title="View Details"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-slate-500 transition-colors hover:border-brand-300 hover:text-brand-600"
+          >
+            <Icon name="eye" size={14} />
           </Link>
           {canDelete && (
             <Button
@@ -309,6 +315,60 @@ function ClassTimetableTab({ classId }: { classId: string }) {
   );
 }
 
+/** Mobile-friendly roster card — the same data as a table row, but in a
+ * box: on a phone a 6-column table forces sideways scrolling or crams
+ * every student into one cramped line, while cards stack cleanly. */
+function RosterCard({
+  student,
+  canDelete,
+  onSuspend,
+}: {
+  student: Student;
+  canDelete: boolean;
+  onSuspend: (student: Student) => void;
+}) {
+  return (
+    <Card className="p-5">
+      <div className="flex items-start justify-between">
+        <Link href={`/super-admin/students/${student.id}`} className="flex items-center gap-3 hover:text-brand-600">
+          <Avatar seed={student.photoSeed} size={40} />
+          <span>
+            <span className="block font-bold text-navy-900">{student.name}</span>
+            <span className="block text-xs text-muted">
+              Roll {student.rollNo} · {student.guardianName}
+            </span>
+          </span>
+        </Link>
+        <Badge tone={feeStatusTone(student.feeStatus)} dot>
+          {student.feeStatus}
+        </Badge>
+      </div>
+      <div className="mt-4 flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2 text-sm text-muted">
+          <Icon name="phone" size={13} className="shrink-0" />
+          <span className="truncate">{student.contact || "—"}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          <Link
+            href={`/super-admin/students/${student.id}`}
+            aria-label={`View ${student.name}'s details`}
+            title="View Details"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-slate-500 transition-colors hover:border-brand-300 hover:text-brand-600"
+          >
+            <Icon name="eye" size={14} />
+          </Link>
+          {canDelete && (
+            <Button variant="outline" size="sm" className="text-critical hover:bg-critical/5" onClick={() => onSuspend(student)} aria-label={`Suspend ${student.name}`}>
+              <Icon name="lock" size={13} />
+              Suspend
+            </Button>
+          )}
+        </span>
+      </div>
+    </Card>
+  );
+}
+
 function ClassRosterContent({ classId }: { classId: string }) {
   const router = useRouter();
   const { data: access } = useAccess();
@@ -322,6 +382,10 @@ function ClassRosterContent({ classId }: { classId: string }) {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [suspendTarget, setSuspendTarget] = useState<Student | null>(null);
   const [activeTab, setActiveTab] = useState<"students" | "timetable">("students");
+  // Row (table) vs boxes (cards) roster layout — same toggle as the
+  // Classes directory; boxes exist so a phone screen shows each student
+  // as a readable card instead of one squeezed table line.
+  const [rosterView, setRosterView] = useState<"grid" | "rows">("grid");
   const { user } = useSession();
   const isSuperAdmin = user?.role === "super_admin";
   const archiveSection = useArchiveClassSection();
@@ -426,14 +490,33 @@ function ClassRosterContent({ classId }: { classId: string }) {
 
       <ClassInfoHeader section={section} />
 
-      <ProfileTabs
-        tabs={[
-          { label: "Students", value: "students" },
-          { label: "Timetable", value: "timetable" },
-        ]}
-        value={activeTab}
-        onChange={(v) => setActiveTab(v as "students" | "timetable")}
-      />
+      {/* Students/Timetable switcher — full-width segmented row (responsive,
+       * the Classes page's toggle pattern) instead of a small boxed pill
+       * card, so it spans the whole content column. */}
+      <div className="mt-5 flex overflow-hidden rounded-lg border border-border" role="group" aria-label="Class detail sections">
+        <button
+          type="button"
+          onClick={() => setActiveTab("students")}
+          aria-pressed={activeTab === "students"}
+          className={`flex flex-1 items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold ${
+            activeTab === "students" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"
+          }`}
+        >
+          <Icon name="users" size={15} />
+          Students
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("timetable")}
+          aria-pressed={activeTab === "timetable"}
+          className={`flex flex-1 items-center justify-center gap-2 border-l border-border px-4 py-2.5 text-sm font-semibold ${
+            activeTab === "timetable" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"
+          }`}
+        >
+          <Icon name="calendar-check" size={15} />
+          Timetable
+        </button>
+      </div>
 
       <div className="mt-5">
         {activeTab === "timetable" ? (
@@ -457,6 +540,28 @@ function ClassRosterContent({ classId }: { classId: string }) {
                     className="sm:max-w-xs"
                   />
                   <Toggle checked={unpaidOnly} onChange={setUnpaidOnly} label="Show Unpaid Fee Students Only" />
+                  {/* Row/box switcher — sits just left of "Add New Student
+                   * to Class", the Classes page's grid/rows pattern. */}
+                  <div className="flex overflow-hidden rounded-lg border border-border" role="group" aria-label="Roster view mode">
+                    <button
+                      type="button"
+                      onClick={() => setRosterView("grid")}
+                      aria-label="Show students as boxes"
+                      aria-pressed={rosterView === "grid"}
+                      className={`px-2.5 py-2 ${rosterView === "grid" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"}`}
+                    >
+                      <Icon name="grid" size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRosterView("rows")}
+                      aria-label="Show students as rows"
+                      aria-pressed={rosterView === "rows"}
+                      className={`border-l border-border px-2.5 py-2 ${rosterView === "rows" ? "bg-brand-500 text-white" : "bg-white text-navy-900 hover:bg-slate-50"}`}
+                    >
+                      <Icon name="list-checks" size={15} />
+                    </button>
+                  </div>
                 </div>
                 <Button onClick={() => setModalOpen(true)}>
                   <Icon name="plus" size={15} />
@@ -466,6 +571,17 @@ function ClassRosterContent({ classId }: { classId: string }) {
 
               {roster.length === 0 ? (
                 <p className="px-6 py-14 text-center text-sm text-muted">No students match the current filters.</p>
+              ) : rosterView === "grid" ? (
+                <div className="grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-3">
+                  {roster.map((student) => (
+                    <RosterCard
+                      key={student.id}
+                      student={student}
+                      canDelete={isSuperAdmin || can(access, "students", "delete")}
+                      onSuspend={setSuspendTarget}
+                    />
+                  ))}
+                </div>
               ) : (
                 <Table>
                   <THead>
