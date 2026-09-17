@@ -12,6 +12,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Icon } from "@/components/ui/icon";
 import { Table, THead, Th, Tr, Td } from "@/components/ui/table";
 import { AddTeacherModal } from "@/components/features/add-teacher-modal";
+import { BulkImportModal } from "@/components/features/bulk-import-modal";
 import { TeacherEditModal } from "@/components/features/teacher-edit-modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast, Toast } from "@/components/ui/toast";
@@ -31,6 +32,7 @@ export default function TeachersDirectoryPage() {
   const [search, setSearch] = useState("");
   const [department, setDepartment] = useState("all");
   const [addOpen, setAddOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Teacher | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Teacher | null>(null);
   // Persisted — a refresh keeps whichever view (boxes/rows) was last used.
@@ -60,10 +62,18 @@ export default function TeachersDirectoryPage() {
         title="Teachers Directory"
         description="Manage teacher profiles, department mapping, and salary status."
         actions={
-          <Button disabled={!can(access, "teachers", "create")} onClick={() => setAddOpen(true)}>
-            <Icon name="plus" size={15} />
-            Add New Teacher
-          </Button>
+          <div className="flex items-center gap-2">
+            {/* Same bulk-import wizard as the Students directory — the
+             * shared template's Teachers sheet feeds this endpoint. */}
+            <Button variant="outline" disabled={!can(access, "teachers", "create")} onClick={() => setImportOpen(true)}>
+              <Icon name="upload" size={15} />
+              Bulk Import
+            </Button>
+            <Button disabled={!can(access, "teachers", "create")} onClick={() => setAddOpen(true)}>
+              <Icon name="plus" size={15} />
+              Add New Teacher
+            </Button>
+          </div>
         }
       />
 
@@ -191,6 +201,7 @@ export default function TeachersDirectoryPage() {
         </p>
       </Card>
 
+      <BulkImportModal open={importOpen} onClose={() => setImportOpen(false)} />
       <AddTeacherModal
         open={addOpen}
         onClose={() => setAddOpen(false)}
