@@ -233,7 +233,7 @@ function buildInstructionsSheet(workbook, { campuses, grades, departments }) {
 async function generateImportTemplate() {
   const [campuses, grades, departments] = await Promise.all([
     prisma.campus.findMany({ where: { status: "ACTIVE" }, select: { name: true }, orderBy: { name: "asc" } }),
-    prisma.grade.findMany({ select: { name: true, campus: { select: { name: true } } }, orderBy: [{ campusId: "asc" }, { name: "asc" }] }).then((rows) =>
+    prisma.grade.findMany({ where: { deletedAt: null }, select: { name: true, campus: { select: { name: true } } }, orderBy: [{ campusId: "asc" }, { name: "asc" }] }).then((rows) =>
       rows.map((g) => ({ name: g.name, campusName: g.campus.name })),
     ),
     prisma.department.findMany({ select: { name: true }, orderBy: { name: "asc" } }),
@@ -357,6 +357,12 @@ function deriveGradeShortCode(name, existingCodes) {
  * empty) subjects/fees. */
 async function findOrCreateGradeByName(gradeName, campusId) {
   const existing = await prisma.grade.findFirst({ where: { campusId, name: { equals: gradeName, mode: "insensitive" } } });
+  if (existing && existing.deletedAt) {
+    // An import row referencing a trashed class revives it — the campus-unique
+    // name couldn't be recreated otherwise, and students being imported into
+    // the class only make sense if the class is live.
+    return prisma.grade.update({ where: { id: existing.id }, data: { deletedAt: null } });
+  }
   if (existing) return existing;
 
   const [campusGrades, maxOrder] = await Promise.all([

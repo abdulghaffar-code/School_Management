@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../api-client";
-import type { GradeSubjectFeeConfig, FeeHead } from "../types";
+import type { GradeSubjectFeeConfig, FeeHead, TrashedGrade } from "../types";
 
 interface ApiGrade {
   id: string;
@@ -10,10 +10,17 @@ interface ApiGrade {
   displayOrder: number;
   subjects: { id: string; name: string; icon: string }[];
   feeStructure: FeeHead[];
+  /** Present only on the Trash listing (GET /grades/trash). */
+  deletedAt?: string;
+  activeSectionCount?: number;
 }
 
 function mapGrade(g: ApiGrade): GradeSubjectFeeConfig {
   return { id: g.id, campusId: g.campusId, grade: g.grade, shortCode: g.shortCode, displayOrder: g.displayOrder, subjects: g.subjects, feeStructure: g.feeStructure };
+}
+
+function mapTrashedGrade(g: ApiGrade): TrashedGrade {
+  return { ...mapGrade(g), deletedAt: g.deletedAt ?? "", activeSectionCount: g.activeSectionCount ?? 0 };
 }
 
 /** Grades (class names, subjects, fee structures) are campus-scoped —
@@ -54,5 +61,43 @@ export function useUpdateGrade() {
     mutationFn: ({ id, input }: { id: string; input: Partial<GradeInput> }) =>
       apiFetch<ApiGrade>(`/grades/${id}`, { method: "PATCH", body: input }).then(mapGrade),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["grades"] }),
+  });
+}
+
+/** Settings → Trash: every soft-deleted grade for the caller's campus
+ * scope, oldest deletion first. */
+export function useTrashedGrades(campusId?: string) {
+  return useQuery({
+    queryKey: ["grades", "trash", campusId ?? "all"],
+    queryFn: () => apiFetch<ApiGrade[]>("/grades/trash", { query: { campusId } }).then((rows) => rows.map(mapTrashedGrade)),
+  });
+}
+
+/** Reversible soft delete — the class vanishes from every picker/list
+ * site-wide but stays restorable from the Trash. */
+export function useTrashGrade() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiFetch(`/grades/${id}/trash`, { method: "PATCH" }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["grades"] }),
+  });
+}
+
+export function useRestoreGrade() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiFetch(`/grades/${id}/restore`, { method: "PATCH" }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["grades"] }),
+  });
+}
+
+/** Irreversible: the grade, its sections, and every student's records
+ * under those sections are destroyed. Super-Admin-only server-side.
+ * Invalidates everything — students and class lists are wiped with it. */
+export function usePermanentlyDeleteGrade() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiFetch(`/grades/${id}`, { method: "DELETE" }),
+    onSuccess: () => queryClient.invalidateQueries(),
   });
 }

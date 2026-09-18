@@ -92,9 +92,17 @@ async function createClassSection(input, actorUserId, req, campusScope) {
       prisma.grade.findFirst({
         where: { campusId: input.campusId, name: { equals: input.newGrade.name, mode: "insensitive" } },
       }),
-      prisma.grade.findMany({ where: { campusId: input.campusId }, select: { shortCode: true } }),
+      prisma.grade.findMany({ where: { campusId: input.campusId }, select: { shortCode: true, deletedAt: true } }),
     ]);
-    if (nameClash) throw AppError.conflict(`This campus already has a class named "${nameClash.name}". Pick a different name.`);
+    if (nameClash && !nameClash.deletedAt) throw AppError.conflict(`This campus already has a class named "${nameClash.name}". Pick a different name.`);
+    if (nameClash && nameClash.deletedAt) {
+      // Re-adding a class that sits in the Trash revives it — the name
+      // can't be recreated anyway (campus-unique), and this matches the
+      // admin's intent: they're bringing the class back by adding it.
+      await prisma.grade.update({ where: { id: nameClash.id }, data: { deletedAt: null } });
+      gradeId = nameClash.id;
+      gradeShortCode = nameClash.shortCode;
+    }
 
     const taken = new Set(takenCodes.map((g) => g.shortCode));
     let shortCode = input.newGrade.shortCode;
@@ -109,6 +117,9 @@ async function createClassSection(input, actorUserId, req, campusScope) {
     if (!grade) throw AppError.badRequest("Selected grade does not exist.");
     if (grade.campusId !== input.campusId) {
       throw AppError.badRequest("The selected grade belongs to a different campus. Pick or create the grade under this campus.");
+    }
+    if (grade.deletedAt) {
+      throw AppError.badRequest(`"${grade.name}" is in the Trash — restore it from Settings → Trash before adding a class to it.`);
     }
     gradeShortCode = grade.shortCode;
   }
@@ -186,7 +197,7 @@ async function updateClassSection(id, input, actorUserId, req, campusScope) {
  * class (their Restore depends on the pointer), so "suspend, then delete
  * the class" is the normal path this exists to support.
  */
-async function permanentlyDeleteClassSection(id, actorUser, req, campusScope) {
+async function permanentlyDeleteClassSection(id, actorUser, req, campusScope, opts = {}) {
   if (actorUser.role.shortCode !== "super_admin") {
     throw AppError.forbidden("Only a Super Admin can permanently delete a class section.");
   }
@@ -245,6 +256,16 @@ async function permanentlyDeleteClassSection(id, actorUser, req, campusScope) {
     await tx.classSection.delete({ where: { id } });
   });
 
+  // The class configuration itself: with no sections of any kind left the
+  // grade row goes too; with only archived sections remaining it is
+  // soft-deleted into Settings → Trash instead of lingering as an orphan
+  // in Subjects & Fee and every other picker. Skipped when the caller is
+  // permanentlyDeleteGrade itself, which owns the grade's fate (skipping
+  // here avoids the cleanup re-entering the grade delete mid-loop).
+  if (!opts.skipGradeCleanup) {
+    await cleanupGradeAfterSectionRemoval(existing.gradeId, actorUser, req, campusScope);
+  }
+
   for (const student of students) {
     await writeAuditLog({
       actorUserId: actorUser.id,
@@ -287,10 +308,41 @@ async function reorderClassSections(orderedIds, actorUserId, req, campusScope) {
   await writeAuditLog({ actorUserId, action: "REORDER_CLASS_SECTIONS", entityType: "ClassSection", entityId: null, afterData: { orderedIds: ids }, req });
 }
 
+/** After a section leaves the ACTIVE pool (deleted permanently, or
+ * archived), its grade needs follow-up so the class configuration never
+ * lingers as an orphan in Subjects & Fee and every other picker:
+ *  - no sections of ANY kind left → the grade row itself is permanently
+ *    deleted (nothing remains to restore);
+ *  - only archived sections left → the grade is soft-deleted into
+ *    Settings → Trash (restorable alongside its archived sections).
+ * Deleting the last section through the Classes page is Super-Admin-only
+ * (checked inside permanentlyDeleteClassSection), so the destructive
+ * branch can only ever be reached by a Super Admin. */
+async function cleanupGradeAfterSectionRemoval(gradeId, actorUser, req, campusScope) {
+  if (!gradeId) return;
+  const gradeService = require("./grade.service");
+  const grade = await prisma.grade.findUnique({
+    where: { id: gradeId },
+    include: { _count: { select: { classSections: true } } },
+  });
+  if (!grade) return;
+  if (grade._count.classSections === 0) {
+    await gradeService.permanentlyDeleteGrade(gradeId, actorUser, req, campusScope);
+    return;
+  }
+  if (!grade.deletedAt) {
+    const activeCount = await prisma.classSection.count({ where: { gradeId, status: "ACTIVE" } });
+    if (activeCount === 0) await gradeService.trashGrade(gradeId, actorUser.id, req, campusScope);
+  }
+}
+
 /** Archive (temporary, reversible "delete") — hides the class from ordinary
  * lists/dropdowns without erasing anything. Unlike the permanent delete
  * above, allowed even with students still enrolled: archiving isn't
- * destructive, so there's nothing to protect against. */
+ * destructive, so there's nothing to protect against. Archiving a grade's
+ * last ACTIVE section also moves the grade itself into the Trash, so the
+ * class disappears everywhere at once and comes back from Settings →
+ * Trash (or by restoring a section) rather than haunting pickers. */
 async function archiveClassSection(id, actorUserId, req, campusScope) {
   const existing = await prisma.classSection.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound("Class section not found.");
@@ -301,6 +353,17 @@ async function archiveClassSection(id, actorUserId, req, campusScope) {
     data: { status: existing.status === "ACTIVE" ? "ARCHIVED" : "ACTIVE" },
     include: classSectionInclude,
   });
+
+  if (section.status === "ARCHIVED") {
+    await cleanupGradeAfterSectionRemoval(existing.gradeId, { id: actorUserId }, req, campusScope);
+  } else {
+    // Restoring a section under a trashed grade would produce an active
+    // class that's still invisible everywhere (listGrades filters the
+    // trash) — pull the grade back out of the Trash with it.
+    const gradeService = require("./grade.service");
+    const grade = await prisma.grade.findUnique({ where: { id: existing.gradeId }, select: { deletedAt: true } });
+    if (grade?.deletedAt) await gradeService.restoreGrade(existing.gradeId, actorUserId, req, campusScope);
+  }
 
   await writeAuditLog({
     actorUserId,

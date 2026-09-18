@@ -168,6 +168,14 @@ export interface GradeSubjectFeeConfig {
   feeStructure: FeeHead[];
 }
 
+/** One soft-deleted grade as listed by Settings → Trash — the ordinary
+ * grade config plus when it was trashed and how many ACTIVE sections
+ * still point at it (a warning before irreversible delete). */
+export interface TrashedGrade extends GradeSubjectFeeConfig {
+  deletedAt: string;
+  activeSectionCount: number;
+}
+
 export interface Department {
   id: string;
   name: string;

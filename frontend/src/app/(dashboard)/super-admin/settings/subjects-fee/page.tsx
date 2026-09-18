@@ -12,14 +12,15 @@ import { SubjectModal } from "@/components/features/subject-modal";
 import { FeeHeadModal } from "@/components/features/fee-head-modal";
 import { QuickAddPanel } from "@/components/features/quick-add-subject-fee-panel";
 import { SubjectPlanPanel } from "@/components/features/subject-plan-panel";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast, Toast } from "@/components/ui/toast";
-import { useGrades, useUpdateGrade } from "@/lib/api/grades";
+import { useGrades, useUpdateGrade, useTrashGrade } from "@/lib/api/grades";
 import { useClassSections } from "@/lib/api/classSections";
 import { useCampuses } from "@/lib/api/campuses";
 import { useActiveCampusFilter } from "@/lib/session";
 import { ApiError } from "@/lib/api-client";
 import { SUBJECT_ICON_TINTS } from "@/lib/subject-icons";
-import type { FeeHead, GradeSubject } from "@/lib/types";
+import type { FeeHead, GradeSubject, GradeSubjectFeeConfig } from "@/lib/types";
 
 export default function SubjectFeeSetupPage() {
   // Classes (and their subjects/fees) are campus-scoped — switching the
@@ -49,6 +50,8 @@ export default function SubjectFeeSetupPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [subjectModal, setSubjectModal] = useState<{ gradeId: string; subject: GradeSubject | null } | null>(null);
   const [feeModal, setFeeModal] = useState<{ gradeId: string; feeHead: FeeHead | null } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<GradeSubjectFeeConfig | null>(null);
+  const trashGrade = useTrashGrade();
   const { toast, showToast, dismiss } = useToast();
 
   const activeCampusName = campuses.find((c) => c.id === campusId)?.name;
@@ -165,6 +168,19 @@ export default function SubjectFeeSetupPage() {
     }
   };
 
+  /** Trash (soft delete): the class and its subjects/fees vanish from
+   * this page and every other picker site-wide, but stay restorable from
+   * Settings → Trash. Nothing is destroyed here — permanent delete is a
+   * separate, warned step on the Trash page. */
+  const handleTrashClass = async (config: GradeSubjectFeeConfig) => {
+    try {
+      await trashGrade.mutateAsync(config.id);
+      showToast("Class moved to Trash", `${config.grade} has been removed from every list. Restore it anytime from Settings → Trash.`);
+    } catch (err) {
+      reportError(err, "Unable to delete the class. Please try again.");
+    }
+  };
+
   return (
     <div>
       <SettingsTabs />
@@ -270,6 +286,21 @@ export default function SubjectFeeSetupPage() {
                         Add Fee
                       </Button>
                     </div>
+
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-critical/30 bg-critical/5 px-4 py-3">
+                      <p className="text-xs text-critical">
+                        Delete this class from everywhere — its subjects and fee setup go to the Trash and can be restored from Settings → Trash.
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0 text-critical hover:bg-critical/5"
+                        onClick={() => setDeleteTarget(config)}
+                      >
+                        <Icon name="trash" size={13} />
+                        Delete Class
+                      </Button>
+                    </div>
                     {config.feeStructure.length === 0 ? (
                       <p className="mt-3 text-sm text-muted">No fee heads added for this class yet.</p>
                     ) : (
@@ -322,6 +353,18 @@ export default function SubjectFeeSetupPage() {
         onClose={() => setFeeModal(null)}
         onSave={(feeHead) => feeModal && saveFeeHead(feeModal.gradeId, feeHead)}
         onRemove={(feeHead) => feeModal && removeFeeHead(feeModal.gradeId, feeHead)}
+      />
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && handleTrashClass(deleteTarget)}
+        title="Delete this class?"
+        description={
+          deleteTarget
+            ? `${deleteTarget.grade} will disappear from Subjects & Fee, the Classes pickers, and every other list. Its setup is kept and can be restored from Settings → Trash. Students in its class sections are not affected.`
+            : undefined
+        }
+        confirmLabel={trashGrade.isPending ? "Deleting..." : "Delete Class"}
       />
       <Toast toast={toast} onDismiss={dismiss} />
     </div>

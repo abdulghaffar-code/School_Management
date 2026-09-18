@@ -58,6 +58,7 @@ export function canVisit(access: Access | undefined, path: string): boolean {
       ["/super-admin/settings/departments", ["settings", "settings.departments"]],
       ["/super-admin/settings/period", ["timetable", "timetable.academicSchedules"]],
       ["/super-admin/settings/subjects-fee", ["students", "students.academicStructure"]],
+      ["/super-admin/settings/trash", ["students", "students.academicStructure"]],
       ["/super-admin/settings/class-migration", ["students", "students.classSections"]],
       ["/super-admin/settings/holidays", ["attendance"]],
       ["/super-admin/settings/messaging", ["messaging", "settings.messageSetup"]],

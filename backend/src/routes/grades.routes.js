@@ -14,6 +14,8 @@ const router = express.Router();
 router.use(authenticate, scopeCampus);
 
 router.get("/", requirePermission("students", "view"), requirePermission("students.academicStructure", "view"), gradeController.list);
+// Registered before "/:id" so "trash" isn't swallowed as an :id param.
+router.get("/trash", requirePermission("students", "view"), requirePermission("students.academicStructure", "view"), gradeController.trashList);
 router.get("/:id", requirePermission("students", "view"), requirePermission("students.academicStructure", "view"), gradeController.getOne);
 router.post(
   "/",
@@ -29,5 +31,11 @@ router.patch(
   validate(updateGradeSchema),
   gradeController.update,
 );
+// Trash = reversible soft delete (no students are harmed); restore puts
+// the class back. Permanent delete is the Super-Admin-only hard delete —
+// the explicit role check lives in the service (mirrors students routes).
+router.patch("/:id/trash", requirePermission("students", "delete"), gradeController.trash);
+router.patch("/:id/restore", requirePermission("students", "edit"), gradeController.restore);
+router.delete("/:id", requirePermission("students", "delete"), gradeController.permanentlyDelete);
 
 module.exports = router;

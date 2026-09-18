@@ -339,6 +339,11 @@ model Grade {
   name         String
   shortCode    String
   displayOrder Int      @default(0)
+  /// Trash (soft delete): set when the class's last active section is
+  /// deleted/archived (auto) or an admin deletes the class from Subjects
+  /// & Fee. Trashed grades vanish from every list/picker site-wide but
+  /// stay restorable from Settings → Trash until permanently deleted.
+  deletedAt    DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -349,6 +354,7 @@ model Grade {
   @@unique([campusId, name])
   @@unique([campusId, shortCode])
   @@index([campusId])
+  @@index([campusId, deletedAt])
 }
 
 model GradeFeeHead {
