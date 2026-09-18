@@ -13,11 +13,10 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast, Toast } from "@/components/ui/toast";
 import { useCampuses } from "@/lib/api/campuses";
 import { useClassSections } from "@/lib/api/classSections";
-import { useGrades } from "@/lib/api/grades";
 import { useStudentsForClassSections, useMigrateStudentsBatch, type MigrationGroup } from "@/lib/api/students";
 import { useSession } from "@/lib/session";
 import { ApiError } from "@/lib/api-client";
-import type { ClassSection, GradeSubjectFeeConfig, Student } from "@/lib/types";
+import type { ClassSection, Student } from "@/lib/types";
 
 type TargetChoice = { type: "PROMOTE"; targetClassSectionId: string } | { type: "GRADUATE" } | { type: "SKIP" };
 
@@ -25,16 +24,18 @@ const SKIP_VALUE = "__skip__";
 const GRADUATE_VALUE = "__graduate__";
 
 /** Best-guess target for one class section: the same section letter in the
- * next grade up (by displayOrder), "graduate" if there's no next grade at
- * all, or left unresolved if no matching section letter exists next year —
- * the admin has to actively choose in that case rather than something
- * being silently applied. */
-function suggestTarget(section: ClassSection, allSections: ClassSection[], grades: GradeSubjectFeeConfig[]): TargetChoice | undefined {
-  const currentGrade = grades.find((g) => g.id === section.gradeId);
-  if (!currentGrade) return undefined;
-  const nextGrade = grades.filter((g) => g.displayOrder > currentGrade.displayOrder).sort((a, b) => a.displayOrder - b.displayOrder)[0];
-  if (!nextGrade) return { type: "GRADUATE" };
-  const match = allSections.find((s) => s.gradeId === nextGrade.id && s.campusId === section.campusId && s.section === section.section);
+ * NEXT grade up, where "next" follows the drag-and-drop sequence set on
+ * the Classes page (the order `allSections` arrives in) — not the legacy
+ * grade-level displayOrder. "Graduate" if nothing follows the class in the
+ * sequence; left unresolved if the next grade has no matching section
+ * letter — the admin has to actively choose in that case rather than
+ * something being silently applied. */
+function suggestTarget(section: ClassSection, allSections: ClassSection[]): TargetChoice | undefined {
+  const index = allSections.findIndex((s) => s.id === section.id);
+  if (index === -1) return undefined;
+  const nextGradeId = allSections.slice(index + 1).find((s) => s.gradeId !== section.gradeId)?.gradeId;
+  if (!nextGradeId) return { type: "GRADUATE" };
+  const match = allSections.find((s) => s.gradeId === nextGradeId && s.campusId === section.campusId && s.section === section.section);
   return match ? { type: "PROMOTE", targetClassSectionId: match.id } : undefined;
 }
 
@@ -157,15 +158,12 @@ export default function ClassMigrationPage() {
   const effectiveCampusId = campusId || user?.campusId || campuses[0]?.id || "";
 
   const { data: allCampusSections = [] } = useClassSections({ campusId: effectiveCampusId || undefined });
-  // Migration is within one campus, and grades are campus-scoped — only
-  // the selected campus's grade list is relevant (and fetchable).
-  const { data: grades = [] } = useGrades(effectiveCampusId || undefined);
 
-  const sortedSections = [...allCampusSections].sort((a, b) => {
-    const orderA = grades.find((g) => g.id === a.gradeId)?.displayOrder ?? 0;
-    const orderB = grades.find((g) => g.id === b.gradeId)?.displayOrder ?? 0;
-    return orderA - orderB || a.section.localeCompare(b.section);
-  });
+  // The API returns sections already ordered by the drag-and-drop sequence
+  // set on the Classes page (ClassSection.displayOrder) — that same
+  // sequence is what promotion follows, so no client re-sort here. (The
+  // old grade-level displayOrder sort ignored the admin's saved order.)
+  const sortedSections = allCampusSections;
   const sectionIds = sortedSections.map((s) => s.id);
   const rosterQueries = useStudentsForClassSections(sectionIds);
   const rosters: Record<string, Student[]> = {};
@@ -185,18 +183,18 @@ export default function ClassMigrationPage() {
   // data) changes — but only for sections we haven't already got a choice
   // for, so switching back and forth doesn't wipe out manual overrides.
   useEffect(() => {
-    if (allCampusSections.length === 0 || grades.length === 0) return;
+    if (allCampusSections.length === 0) return;
     setTargetChoices((prev) => {
       const next = { ...prev };
       for (const section of allCampusSections) {
         if (next[section.id] === undefined) {
-          next[section.id] = suggestTarget(section, allCampusSections, grades);
+          next[section.id] = suggestTarget(section, allCampusSections);
         }
       }
       return next;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveCampusId, allCampusSections.length, grades.length]);
+  }, [effectiveCampusId, allCampusSections.length]);
 
   const toggleExpand = (id: string) => {
     setExpanded((prev) => {

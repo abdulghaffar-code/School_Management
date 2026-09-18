@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout/app-shell";
 import { SettingsTabs } from "@/components/features/settings-tabs";
 import { Card } from "@/components/ui/card";
@@ -11,8 +11,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { SubjectModal } from "@/components/features/subject-modal";
 import { FeeHeadModal } from "@/components/features/fee-head-modal";
 import { QuickAddPanel } from "@/components/features/quick-add-subject-fee-panel";
+import { SubjectPlanPanel } from "@/components/features/subject-plan-panel";
 import { useToast, Toast } from "@/components/ui/toast";
 import { useGrades, useUpdateGrade } from "@/lib/api/grades";
+import { useClassSections } from "@/lib/api/classSections";
 import { useCampuses } from "@/lib/api/campuses";
 import { useActiveCampusFilter } from "@/lib/session";
 import { ApiError } from "@/lib/api-client";
@@ -27,6 +29,23 @@ export default function SubjectFeeSetupPage() {
   const { data: campuses = [] } = useCampuses();
   const { data: configs = [], isLoading } = useGrades(campusId);
   const updateGrade = useUpdateGrade();
+  // The class sequence set by drag-and-drop on the Classes page
+  // (ClassSection.displayOrder) is the one true order site-wide — this
+  // page's grade list follows it too: a grade sits where its first
+  // section appears in that sequence, not where the legacy grade-level
+  // displayOrder says. Grades with no active section keep their old
+  // order at the end.
+  const { data: sections = [] } = useClassSections({ campusId: campusId || undefined });
+  const orderedConfigs = useMemo(() => {
+    if (sections.length === 0) return configs;
+    const firstPosition = new Map<string, number>();
+    for (const section of sections) {
+      if (!firstPosition.has(section.gradeId)) firstPosition.set(section.gradeId, firstPosition.size);
+    }
+    return [...configs].sort(
+      (a, b) => (firstPosition.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (firstPosition.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+    );
+  }, [configs, sections]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [subjectModal, setSubjectModal] = useState<{ gradeId: string; subject: GradeSubject | null } | null>(null);
   const [feeModal, setFeeModal] = useState<{ gradeId: string; feeHead: FeeHead | null } | null>(null);
@@ -72,6 +91,39 @@ export default function SubjectFeeSetupPage() {
     if (!config) return;
     await updateGrade.mutateAsync({ id: gradeId, input: { feeHeads: [...config.feeStructure, feeHead] } });
     showToast("Fee head added", `${feeHead.label} has been saved.`);
+  };
+
+  /** Subject Plans path: merge the plan's subjects into every selected
+   * class in one PATCH per class. Each subject is sent with its CURRENT
+   * catalog icon (looked up from the loaded grade list — Subject rows are
+   * shared campus-wide and findOrCreateSubject syncs the icon on match),
+   * falling back to the generic book icon for a subject the campus hasn't
+   * used anywhere yet. Merge is name-based and case-insensitive, so a
+   * class that already offers some of the plan's subjects never ends up
+   * with duplicate rows. */
+  const quickApplyPlan = async (targetGradeIds: string[], subjectNames: string[]) => {
+    const iconByName = new Map(configs.flatMap((c) => c.subjects).map((s) => [s.name.toLowerCase(), s.icon]));
+    try {
+      for (const targetId of targetGradeIds) {
+        const config = configs.find((c) => c.id === targetId);
+        if (!config) continue;
+        const existingLower = new Set(config.subjects.map((s) => s.name.toLowerCase()));
+        const merged = [
+          ...config.subjects,
+          ...subjectNames
+            .filter((name) => !existingLower.has(name.toLowerCase()))
+            .map((name) => ({ name, icon: iconByName.get(name.toLowerCase()) ?? "book" })),
+        ];
+        await updateGrade.mutateAsync({ id: targetId, input: { subjects: merged } });
+      }
+      showToast(
+        "Plan applied",
+        `${subjectNames.length} subject${subjectNames.length === 1 ? "" : "s"} merged into ${targetGradeIds.length} class${targetGradeIds.length === 1 ? "" : "es"} (already-present ones were skipped).`,
+      );
+    } catch (err) {
+      reportError(err, "Unable to apply the plan. Please try again.");
+      throw err;
+    }
   };
 
   const removeSubject = async (gradeId: string, subject: GradeSubject) => {
@@ -143,8 +195,9 @@ export default function SubjectFeeSetupPage() {
         />
       ) : (
         <div className="space-y-4">
-          <QuickAddPanel configs={configs} onSaveSubject={quickSaveSubject} onSaveFee={quickSaveFee} busy={updateGrade.isPending} />
-          {configs.map((config) => {
+          <QuickAddPanel configs={orderedConfigs} onSaveSubject={quickSaveSubject} onSaveFee={quickSaveFee} busy={updateGrade.isPending} />
+          <SubjectPlanPanel configs={orderedConfigs} onApplyPlan={quickApplyPlan} busy={updateGrade.isPending} />
+          {orderedConfigs.map((config) => {
             const expanded = expandedId === config.id;
             const totalFee = config.feeStructure.reduce((sum, fee) => sum + fee.amount, 0);
             const gradeNumber = config.grade.replace(/[^0-9]/g, "");
