@@ -5,6 +5,7 @@ const { logActivity } = require("./activity.service");
 const studentService = require("./student.service");
 const teacherService = require("./teacher.service");
 const { studentImportRowSchema, teacherImportRowSchema } = require("../validators/bulkImport.validator");
+const { readWorkbookBuffer } = require("../utils/xlsxNormalize");
 
 // =========================================================================
 // Column definitions — the single source of truth for BOTH the template
@@ -423,8 +424,10 @@ async function findOrCreateDepartmentByName(departmentName) {
  * zero duplicated business logic.
  */
 async function importStudentsFromWorkbook(buffer, actorUserId, req, campusScope) {
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
+  // readWorkbookBuffer (not a bare ExcelJS load) so workbooks saved by
+  // non-standard producers (prefixed-namespace XML) still import — they
+  // open fine in Excel but crash ExcelJS's parser without repair.
+  const workbook = await readWorkbookBuffer(buffer);
   const worksheet = workbook.getWorksheet("Students");
   if (!worksheet) throw AppError.badRequest('This workbook has no "Students" sheet. Please use the downloaded template.');
 
@@ -509,8 +512,8 @@ async function importStudentsFromWorkbook(buffer, actorUserId, req, campusScope)
  * importStudentsFromWorkbook above — see that function's doc comment for
  * the full rationale. */
 async function importTeachersFromWorkbook(buffer, actorUserId, req, campusScope) {
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
+  // Same repair-on-load as the students path — see readWorkbookBuffer.
+  const workbook = await readWorkbookBuffer(buffer);
   const worksheet = workbook.getWorksheet("Teachers");
   if (!worksheet) throw AppError.badRequest('This workbook has no "Teachers" sheet. Please use the downloaded template.');
 
