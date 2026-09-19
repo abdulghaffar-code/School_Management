@@ -20,6 +20,12 @@ const schema = z.object({
   campusId: z.string().min(1, "Campus is required"),
   section: z.string().min(1, "Section is required").max(2, "Use a short section label, e.g. A"),
   room: z.string().optional(),
+  // Kept as a string in the form so an empty input stays optional —
+  // validated as a positive whole number only when provided.
+  capacity: z
+    .string()
+    .optional()
+    .refine((v) => !v || (/^\d+$/.test(v.trim()) && Number(v.trim()) > 0), "Capacity must be a positive whole number"),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -116,6 +122,7 @@ export function AddClassModal({
         campusId: values.campusId,
         section: values.section.trim().toUpperCase(),
         room: values.room || undefined,
+        capacity: values.capacity ? Number(values.capacity.trim()) : undefined,
       });
       onCreated(section);
       reset();
@@ -178,8 +185,12 @@ export function AddClassModal({
           </Select>
           {errors.campusId && <p className="mt-1.5 text-sm text-critical">{errors.campusId.message}</p>}
         </Field>
-        <Field label="Room" hint="Optional, can be assigned later." className="sm:col-span-2">
+        <Field label="Room" hint="Optional, can be assigned later.">
           <Input placeholder="e.g., 101" {...register("room")} />
+        </Field>
+        <Field label="Capacity" hint="Optional — maximum students this class can hold.">
+          <Input type="number" min={1} placeholder="e.g., 40" {...register("capacity")} />
+          {errors.capacity && <p className="mt-1.5 text-sm text-critical">{errors.capacity.message}</p>}
         </Field>
 
         {submitError && (

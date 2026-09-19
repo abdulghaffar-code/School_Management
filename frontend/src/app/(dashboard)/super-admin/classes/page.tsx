@@ -240,8 +240,17 @@ export default function ClassesDirectoryPage() {
                 </p>
                 <p className="flex items-center gap-2">
                   <Icon name="users" size={14} className="text-slate-400" />
-                  {section.studentsEnrolled} Students Enrolled
+                  {section.capacity
+                    ? `${section.studentsEnrolled} / ${section.capacity} Students Enrolled`
+                    : `${section.studentsEnrolled} Students Enrolled`}
                 </p>
+                {section.capacity && (
+                  <p className="flex items-center gap-2 text-xs text-muted">
+                    <Icon name="users" size={12} className="text-slate-400" />
+                    Capacity {section.capacity} — {Math.max(section.capacity - section.studentsEnrolled, 0)}
+                    {section.capacity - section.studentsEnrolled === 1 ? " seat" : " seats"} left
+                  </p>
+                )}
               </div>
               <Link href={`/super-admin/classes/${section.id}`}>
                 <Button className="mt-5 w-full">
@@ -279,7 +288,7 @@ export default function ClassesDirectoryPage() {
               </p>
               <p className="flex items-center gap-1.5 text-sm text-navy-900">
                 <Icon name="users" size={14} className="text-slate-400" />
-                {section.studentsEnrolled}
+                {section.capacity ? `${section.studentsEnrolled}/${section.capacity}` : section.studentsEnrolled}
               </p>
               <Badge tone={section.status === "Active" ? "good" : "neutral"} dot>
                 {section.status}
