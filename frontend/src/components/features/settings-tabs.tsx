@@ -11,10 +11,10 @@ const tabs = [
   { label: "Profile", href: "/super-admin/settings/profile" },
   { label: "Departments", href: "/super-admin/settings/departments" },
   { label: "Subject and Fee", href: "/super-admin/settings/subjects-fee" },
-  { label: "Trash", href: "/super-admin/settings/trash" },
   { label: "Class Migrate", href: "/super-admin/settings/class-migration" },
   { label: "Holidays", href: "/super-admin/settings/holidays" },
   { label: "Message setup", href: "/super-admin/settings/messaging" },
+  { label: "Trash", href: "/super-admin/settings/trash" },
 ];
 
 export function SettingsTabs() {
