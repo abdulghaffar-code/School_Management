@@ -196,7 +196,10 @@ async function createStudent(input, actorUserId, req) {
         name: input.name,
         gender: input.gender,
         dob: input.dob ?? new Date("2010-01-01"),
-        enrollmentDate: new Date(),
+        // The student's actual joining date (defaults to today when not
+        // provided). Gates attendance-roster visibility — a student never
+        // appears for a date before they joined.
+        enrollmentDate: input.enrollmentDate ?? new Date(),
         classSectionId: classSection.id,
         guardianId: guardian.id,
         studentContact: input.studentContact || null,

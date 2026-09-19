@@ -24,6 +24,12 @@ interface EditableFeeHead extends FeeHead {
   key: string;
 }
 
+/** Local-time YYYY-MM-DD for today — the Joining Date field's default. */
+function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function toEditableFeeHeads(list: FeeHead[]): EditableFeeHead[] {
   return list.map((fee, index) => ({ ...fee, key: `${fee.id}-${index}` }));
 }
@@ -35,6 +41,9 @@ function normalizeFeeHeads(list: { label: string; amount: number }[]) {
 const schema = z.object({
   name: z.string().min(1, "Full name is required"),
   dob: z.string().optional(),
+  // Joining date — gates attendance-roster visibility (never shown for a
+  // date before they joined). Required by the form; defaults to today.
+  enrollmentDate: z.string().min(1, "Joining date is required"),
   gender: z.enum(["MALE", "FEMALE"]),
   studentContact: z.string().optional(),
   studentEmail: z.string().optional(),
@@ -91,7 +100,7 @@ export function AddStudentModal({
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { gender: "MALE" },
+    defaultValues: { gender: "MALE", enrollmentDate: todayIso() },
   });
 
   const watchedClassId = useWatch({ control, name: "classId" });
@@ -161,6 +170,7 @@ export function AddStudentModal({
         name: values.name,
         gender: values.gender,
         dob: values.dob || undefined,
+        enrollmentDate: values.enrollmentDate || undefined,
         studentContact: values.studentContact?.trim() || undefined,
         studentEmail: values.studentEmail?.trim() || undefined,
         guardianName: values.guardianName?.trim() || undefined,
@@ -182,7 +192,7 @@ export function AddStudentModal({
       }
 
       onEnrolled(student);
-      reset({ gender: "MALE", classId: section?.id ?? "" });
+      reset({ gender: "MALE", classId: section?.id ?? "", enrollmentDate: todayIso() });
       setFeeRows(toEditableFeeHeads(gradeDefaultFeeStructure));
       onClose();
 
@@ -230,6 +240,20 @@ export function AddStudentModal({
                     <DatePicker value={field.value} onChange={field.onChange} placeholder="Select date of birth" />
                   )}
                 />
+              </Field>
+              <Field
+                label="Joining Date"
+                required
+                hint="The student appears in attendance only from this date onward."
+              >
+                <Controller
+                  name="enrollmentDate"
+                  control={control}
+                  render={({ field }) => (
+                    <DatePicker value={field.value} onChange={field.onChange} placeholder="Select joining date" />
+                  )}
+                />
+                {errors.enrollmentDate && <p className="mt-1.5 text-sm text-critical">{errors.enrollmentDate.message}</p>}
               </Field>
               <Field label="Gender">
                 <Select {...register("gender")}>

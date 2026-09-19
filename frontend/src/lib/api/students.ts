@@ -102,6 +102,9 @@ export interface StudentInput {
   name: string;
   gender: "MALE" | "FEMALE";
   dob?: string;
+  /** ISO date (YYYY-MM-DD) the student joined — gates attendance-roster
+   * visibility (never shown for a date before joining). Omitted = today. */
+  enrollmentDate?: string;
   studentContact?: string;
   studentEmail?: string;
   guardianName?: string;

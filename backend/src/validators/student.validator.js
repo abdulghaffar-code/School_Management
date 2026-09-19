@@ -5,6 +5,11 @@ const createStudentSchema = z.object({
   name: z.string().trim().min(1, "Full name is required."),
   gender: z.enum(["MALE", "FEMALE"]),
   dob: z.coerce.date().optional(),
+  // The date this student actually joined — gates their visibility in
+  // attendance rosters (a student who joined 10 July must not appear when
+  // marking 9 July). Falls back to "today" server-side when omitted, so
+  // legacy callers and bulk import keep working unchanged.
+  enrollmentDate: z.coerce.date().optional().refine((d) => !d || d <= new Date(), "Joining date cannot be in the future."),
   studentContact: z.string().trim().optional(),
   studentEmail: z.string().trim().toLowerCase().email().optional().or(z.literal("")),
   guardianName: z.string().trim().optional(),

@@ -45,11 +45,18 @@ function weekdayName(iso: string) {
 export default function ManageAttendancePage({ params }: { params: Promise<{ classId: string }> }) {
   const { classId } = use(params);
   const { data: section, isLoading: sectionLoading } = useClassSection(classId);
-  const { data: roster = [], isLoading: rosterLoading } = useStudents({ classSectionId: classId });
+  const { data: students = [], isLoading: rosterLoading } = useStudents({ classSectionId: classId });
   const [date, setDate] = useState(todayIso());
   const { data: existing = [], isFetching: marksLoading } = useClassAttendance(classId, date);
   const markAttendance = useMarkStudentAttendance();
   const [marks, setMarks] = useState<Record<string, AttendanceStatus>>({});
+  // Only students who had already JOINED by the selected date appear in the
+  // roster — someone who joined 10 July must never show up (or get seeded
+  // "Present") when marking 9 July. Legacy rows without a date always show.
+  const roster = useMemo(
+    () => students.filter((s) => !s.enrollmentDate || s.enrollmentDate.slice(0, 10) <= date),
+    [students, date],
+  );
   // Rows for a student whose attendance is already recorded default to a
   // single read-only status pill (see below) rather than the full 4-button
   // picker — only a student explicitly flipped into "editing" here shows
@@ -110,10 +117,21 @@ export default function ManageAttendancePage({ params }: { params: Promise<{ cla
   const setMark = (studentId: string, status: AttendanceStatus) => setMarks((prev) => ({ ...prev, [studentId]: status }));
 
   // Bulk seeding: on a normal day nearly everyone is present, so start
-  // every student at "Present" (or "Absent") and flip only the
-  // exceptions. Applies to already-recorded students too, and works for
-  // past dates — it just pre-fills the local marks before saving.
-  const markAll = (status: AttendanceStatus) => setMarks(Object.fromEntries(roster.map((student) => [student.id, status])));
+  // every UNMARKED student at "Present" (or "Absent") and flip only the
+  // exceptions. Students already recorded for this date (from an earlier
+  // save — e.g. before new students joined) keep their saved status here:
+  // "All Present" must never silently rewrite yesterday's recorded
+  // Leave/Absent rows just because the class roster has grown. Correcting
+  // an individual row stays available through its Edit button.
+  const markAll = (status: AttendanceStatus) =>
+    setMarks((prev) => {
+      const next = { ...prev };
+      for (const student of roster) {
+        if (existing.some((row) => row.studentId === student.id)) continue;
+        next[student.id] = status;
+      }
+      return next;
+    });
 
   const presentCount = roster.filter((s) => (marks[s.id] ?? "Present") === "Present").length;
 
@@ -125,7 +143,13 @@ export default function ManageAttendancePage({ params }: { params: Promise<{ cla
         date,
         marks: roster.map((student) => ({ studentId: student.id, status: toApiStatus(marks[student.id] ?? "Present") })),
       });
-      showToast("Attendance saved", `Attendance recorded for ${formatLongDate(date)}.`);
+      const newCount = roster.filter((s) => !existing.some((row) => row.studentId === s.id)).length;
+      showToast(
+        "Attendance saved",
+        existing.length > 0
+          ? `${newCount} new student${newCount === 1 ? "" : "s"} marked for ${formatLongDate(date)} — previously recorded students were kept unchanged.`
+          : `Attendance recorded for ${formatLongDate(date)}.`,
+      );
     } catch (err) {
       showToast("Something went wrong", err instanceof ApiError ? err.message : "Please try again.", "critical");
     }
@@ -236,7 +260,11 @@ export default function ManageAttendancePage({ params }: { params: Promise<{ cla
           ) : rosterLoading || marksLoading ? (
             <p className="px-6 py-14 text-center text-sm text-muted">Loading roster...</p>
           ) : roster.length === 0 ? (
-            <p className="px-6 py-14 text-center text-sm text-muted">No students enrolled in this class yet.</p>
+            <p className="px-6 py-14 text-center text-sm text-muted">
+              {students.length > 0
+                ? "No students had joined by this date — the roster only shows students from their joining date onward."
+                : "No students enrolled in this class yet."}
+            </p>
           ) : (
             <div className="divide-y divide-border">
               {roster.map((student) => {
