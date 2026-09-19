@@ -111,16 +111,52 @@ async function markStudentAttendance({ classSectionId, date, marks }, actorUser,
 
   const dayOnly = toDateOnly(date);
 
-  const rows = await prisma.$transaction(
-    marks.map((mark) =>
-      prisma.studentAttendance.upsert({
+  // Bulk upsert in a constant number of round trips: one read of the day's
+  // existing rows, then ONE createMany for new rows plus updates only for
+  // already-recorded ones, then one read back for the response. Prisma's
+  // per-row upsert array instead issues ~2N queries — on a hosted database
+  // each round trip costs latency, which made saving a full class's
+  // attendance sit on "Saving..." for a very long time.
+  const uniqueMarks = [...new Map(marks.map((m) => [m.studentId, m])).values()];
+  const existingRows = await prisma.studentAttendance.findMany({
+    where: { studentId: { in: uniqueMarks.map((m) => m.studentId) }, date: dayOnly },
+    select: { studentId: true },
+  });
+  const alreadyMarkedIds = new Set(existingRows.map((r) => r.studentId));
+  const toCreate = uniqueMarks.filter((m) => !alreadyMarkedIds.has(m.studentId));
+  const toUpdate = uniqueMarks.filter((m) => alreadyMarkedIds.has(m.studentId));
+
+  await prisma.$transaction([
+    ...(toCreate.length > 0
+      ? [
+          prisma.studentAttendance.createMany({
+            data: toCreate.map((mark) => ({
+              studentId: mark.studentId,
+              classSectionId,
+              date: dayOnly,
+              status: mark.status,
+              remarks: mark.remarks,
+              markedByUserId: actorUser.id,
+            })),
+            // Guards the findMany->create race window when two users save
+            // the same day concurrently — the second save's duplicate is
+            // skipped instead of violating the unique constraint.
+            skipDuplicates: true,
+          }),
+        ]
+      : []),
+    ...toUpdate.map((mark) =>
+      prisma.studentAttendance.update({
         where: { studentId_date: { studentId: mark.studentId, date: dayOnly } },
-        create: { studentId: mark.studentId, classSectionId, date: dayOnly, status: mark.status, remarks: mark.remarks, markedByUserId: actorUser.id },
-        update: { status: mark.status, remarks: mark.remarks },
-        include: { student: true },
+        data: { status: mark.status, remarks: mark.remarks },
       }),
     ),
-  );
+  ]);
+
+  const rows = await prisma.studentAttendance.findMany({
+    where: { studentId: { in: uniqueMarks.map((m) => m.studentId) }, date: dayOnly },
+    include: { student: true },
+  });
 
   await writeAuditLog({
     actorUserId: actorUser.id,
@@ -220,16 +256,44 @@ async function markTeacherAttendance({ date, marks }, actorUserId, req, campusSc
 
   const dayOnly = toDateOnly(date);
 
-  const rows = await prisma.$transaction(
-    marks.map((mark) =>
-      prisma.teacherAttendance.upsert({
+  // Same constant-round-trip bulk upsert as markStudentAttendance —
+  // per-row upserts made teacher roll-call just as slow to save.
+  const uniqueMarks = [...new Map(marks.map((m) => [m.teacherId, m])).values()];
+  const existingRows = await prisma.teacherAttendance.findMany({
+    where: { teacherId: { in: uniqueMarks.map((m) => m.teacherId) }, date: dayOnly },
+    select: { teacherId: true },
+  });
+  const alreadyMarkedIds = new Set(existingRows.map((r) => r.teacherId));
+  const toCreate = uniqueMarks.filter((m) => !alreadyMarkedIds.has(m.teacherId));
+  const toUpdate = uniqueMarks.filter((m) => alreadyMarkedIds.has(m.teacherId));
+
+  await prisma.$transaction([
+    ...(toCreate.length > 0
+      ? [
+          prisma.teacherAttendance.createMany({
+            data: toCreate.map((mark) => ({
+              teacherId: mark.teacherId,
+              date: dayOnly,
+              status: mark.status,
+              remarks: mark.remarks,
+              markedByUserId: actorUserId,
+            })),
+            skipDuplicates: true,
+          }),
+        ]
+      : []),
+    ...toUpdate.map((mark) =>
+      prisma.teacherAttendance.update({
         where: { teacherId_date: { teacherId: mark.teacherId, date: dayOnly } },
-        create: { teacherId: mark.teacherId, date: dayOnly, status: mark.status, remarks: mark.remarks, markedByUserId: actorUserId },
-        update: { status: mark.status, remarks: mark.remarks },
-        include: { teacher: true },
+        data: { status: mark.status, remarks: mark.remarks },
       }),
     ),
-  );
+  ]);
+
+  const rows = await prisma.teacherAttendance.findMany({
+    where: { teacherId: { in: uniqueMarks.map((m) => m.teacherId) }, date: dayOnly },
+    include: { teacher: true },
+  });
 
   await writeAuditLog({ actorUserId, action: "MARK_TEACHER_ATTENDANCE", entityType: "TeacherAttendance", afterData: { date: dayOnly, count: marks.length }, req });
   return rows.map(serializeTeacherAttendance);
