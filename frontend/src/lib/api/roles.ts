@@ -44,6 +44,21 @@ export function useCreateRole() {
   });
 }
 
+/** Save one module section (a parent module row plus any sub-feature
+ * rows) for one role — partial update, the backend upserts only the rows
+ * sent. Used by the per-section Edit control on the roles page so a
+ * section can be saved without touching other modules of the role. */
+export function useUpdateRoleModulePermissions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { roleId: string; expectedVersion: number; permissions: Pick<RolePermission, "module" | "view" | "create" | "edit" | "delete">[] }) => apiFetch<Role[]>("/roles/permissions/batch", {
+      method: "PATCH",
+      body: { roles: [{ roleId: input.roleId, expectedVersion: input.expectedVersion, permissions: input.permissions.map((p) => ({ moduleKey: p.module, view: p.view, create: p.create, edit: p.edit, delete: p.delete })) }] },
+    }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["roles"] }); queryClient.invalidateQueries({ queryKey: ["access"] }); },
+  });
+}
+
 export function useUpdateRolePermissions() {
   const queryClient = useQueryClient();
   return useMutation({
