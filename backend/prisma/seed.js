@@ -57,7 +57,11 @@ const ROLE_DEFS = [
     builtIn: true,
     permissions: [
       { moduleKey: "students", view: true, create: true, edit: true, delete: true },
-      { moduleKey: "fee", view: true, create: true, edit: true, delete: false },
+      // view-only: fee COLLECTION (recording payments) is accountant-only —
+      // a teacher reads student invoices/fee status but never records a
+      // payment. fee.collectPayment (sub-feature) mirrors fee:create, so
+      // flipping create to false also removes the Collect Fee button path.
+      { moduleKey: "fee", view: true, create: false, edit: false, delete: false },
       { moduleKey: "attendance", view: true, create: true, edit: true, delete: true },
       { moduleKey: "messaging", view: true, create: true, edit: false, delete: false },
       // view-only — a teacher reads their own weekly schedule (My Classes,
