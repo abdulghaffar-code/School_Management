@@ -64,7 +64,7 @@ export function useUpdateRolePermissions() {
   return useMutation({
     mutationFn: (roles: Role[]) => apiFetch<Role[]>("/roles/permissions/batch", {
       method: "PATCH",
-      body: { roles: roles.map((role) => ({ roleId: role.id, expectedVersion: role.permissionsVersion, permissions: role.permissions.filter((p) => !p.locked).map((p) => ({ moduleKey: p.module, view: p.view, create: p.create, edit: p.edit, delete: p.delete })) })) },
+      body: { roles: roles.map((role) => ({ roleId: role.id, expectedVersion: role.permissionsVersion, permissions: role.permissions.map((p) => ({ moduleKey: p.module, view: p.view, create: p.create, edit: p.edit, delete: p.delete })) })) },
     }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["roles"] }); queryClient.invalidateQueries({ queryKey: ["access"] }); },
   });

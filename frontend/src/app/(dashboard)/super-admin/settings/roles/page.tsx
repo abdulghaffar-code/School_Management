@@ -40,10 +40,10 @@ function groupPermissions(permissions: RolePermission[]) {
  * the parent module key. */
 const sectionKey = (roleId: string, module: string) => `${roleId}::${module}`;
 
-/** A row is individually changeable when it isn't locked and supports at
- * least one action. */
+/** A row is individually changeable when it supports at least one
+ * action. */
 const hasEditableActions = (perm: RolePermission) =>
-  !perm.locked && (!perm.supportedActions || perm.supportedActions.length > 0);
+  !perm.supportedActions || perm.supportedActions.length > 0;
 
 export default function RolePermissionsPage() {
   const { data: fetchedRoles = [], isLoading, isError, refetch } = useRoles();
@@ -79,7 +79,7 @@ export default function RolePermissionsPage() {
     if (!drafts[key]) return;
     setDrafts((prev) => ({
       ...prev,
-      [key]: prev[key].map((d) => (d.module === moduleId && !d.locked ? { ...d, [field]: !d[field] } : d)),
+      [key]: prev[key].map((d) => (d.module === moduleId ? { ...d, [field]: !d[field] } : d)),
     }));
   };
 
@@ -146,10 +146,10 @@ export default function RolePermissionsPage() {
         <div>
           <p className="text-sm font-bold text-navy-900">Super Admin Role Inherits All Permissions</p>
           <p className="mt-1 text-sm text-brand-900/70">
-            The Super Admin role is cross-campus and always has full access — its permission rows below are locked
-            and cannot be changed. Every module section carries its own Edit control: click Edit, adjust the
+            The Super Admin role is cross-campus and always has full access — its permissions cannot be edited
+            here. Every module section carries its own Edit control: click Edit, adjust the
             View / Create / Edit / Delete toggles of that section (its sub-features included), then Save or Cancel
-            for that section alone. Locked rows on any role (marked with a lock icon) are enforced server-side.
+            for that section alone.
           </p>
         </div>
       </Card>
@@ -212,10 +212,8 @@ export default function RolePermissionsPage() {
                                 const key = sectionKey(role.id, perm.module);
                                 const editing = Boolean(drafts[key]);
                                 // A section is editable when the viewer has
-                                // edit rights, the role isn't Super Admin,
-                                // and the parent or any sub-feature still
-                                // has a changeable action (a locked parent
-                                // can hold unlocked sub-features).
+                                // edit rights and the role isn't Super
+                                // Admin (its full access is server-side).
                                 const sectionEditable = canEdit && !role.isCrossCampus && [perm, ...children].some(hasEditableActions);
                                 return (
                                   <Fragment key={perm.module}>
@@ -223,7 +221,6 @@ export default function RolePermissionsPage() {
                                       <Td className="align-top">
                                         <span className="flex items-center gap-2 font-semibold">
                                           {perm.label}
-                                          {perm.locked && <Icon name="lock" size={12} className="text-slate-400" />}
                                         </span>
                                         <span className="block text-xs text-muted">{perm.description}</span>
                                         {note && <span className="mt-2 block text-xs italic text-muted">{note}</span>}
@@ -268,7 +265,7 @@ export default function RolePermissionsPage() {
                                             checked={perm[field]}
                                             label={`${perm.label}: ${field}`}
                                             onChange={() => togglePermission(role.id, perm.module, field)}
-                                            disabled={!editing || savingKey !== null || perm.locked || role.isCrossCampus || (perm.supportedActions && !perm.supportedActions.includes(field))}
+                                            disabled={!editing || savingKey !== null || role.isCrossCampus || (perm.supportedActions && !perm.supportedActions.includes(field))}
                                           />
                                         </Td>
                                       ))}
@@ -278,7 +275,6 @@ export default function RolePermissionsPage() {
                                         <Td className="py-3 pl-10 align-top">
                                           <span className="flex items-center gap-2 text-sm font-medium text-navy-900">
                                             {child.label}
-                                            {child.locked && <Icon name="lock" size={12} className="text-slate-400" />}
                                           </span>
                                           <span className="block text-xs text-muted">{Object.entries(child.dependencies ?? {}).map(([action, dep]) => `${action} also requires ${role.permissions.find((p) => p.module === dep.moduleKey)?.label ?? dep.moduleKey}: ${dep.action}`).join("; ")}</span>
                                         </Td>
@@ -288,7 +284,7 @@ export default function RolePermissionsPage() {
                                               checked={child[field]}
                                               label={`${child.label}: ${field}`}
                                               onChange={() => togglePermission(role.id, child.module, field)}
-                                              disabled={!editing || savingKey !== null || child.locked || role.isCrossCampus || (child.supportedActions && !child.supportedActions.includes(field))}
+                                              disabled={!editing || savingKey !== null || role.isCrossCampus || (child.supportedActions && !child.supportedActions.includes(field))}
                                             />
                                           </Td>
                                         ))}

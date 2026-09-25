@@ -64,7 +64,7 @@ const ROLE_DEFS = [
       // My Weekly Schedule) but assigning slots is a Settings, Academic
       // Schedules admin action, not a teacher self-service one.
       { moduleKey: "timetable", view: true, create: false, edit: false, delete: false },
-      { moduleKey: "settings", view: true, create: false, edit: false, delete: false, locked: true },
+      { moduleKey: "settings", view: true, create: false, edit: false, delete: false },
     ],
   },
   {
@@ -87,7 +87,7 @@ const ROLE_DEFS = [
       // Needed for the accountant's dedicated Financial Reports page
       // (GET /reports/financial-summary, /reports/attendance-summary).
       { moduleKey: "reports", view: true, create: false, edit: false, delete: false },
-      { moduleKey: "settings", view: false, create: false, edit: false, delete: false, locked: true },
+      { moduleKey: "settings", view: false, create: false, edit: false, delete: false },
     ],
   },
   {
@@ -104,7 +104,7 @@ const ROLE_DEFS = [
       { moduleKey: "messaging", view: true, create: true, edit: false, delete: false },
       // view-only — needed for the student's own "My Weekly Schedule" page.
       { moduleKey: "timetable", view: true, create: false, edit: false, delete: false },
-      { moduleKey: "settings", view: false, create: false, edit: false, delete: false, locked: true },
+      { moduleKey: "settings", view: false, create: false, edit: false, delete: false },
     ],
   },
   {
@@ -121,7 +121,7 @@ const ROLE_DEFS = [
       // view-only — same visibility-into-my-child's-records pattern as fee
       // and attendance above.
       { moduleKey: "timetable", view: true, create: false, edit: false, delete: false },
-      { moduleKey: "settings", view: false, create: false, edit: false, delete: false, locked: true },
+      { moduleKey: "settings", view: false, create: false, edit: false, delete: false },
     ],
   },
 ];
@@ -288,8 +288,12 @@ async function upsertRoles() {
     for (const perm of def.permissions) {
       await prisma.rolePermission.upsert({
         where: { roleId_moduleKey: { roleId: role.id, moduleKey: perm.moduleKey } },
-        create: { roleId: role.id, ...perm },
-        update: perm,
+        // `locked: false` is included deliberately: deployments seeded by
+        // older versions stamped some rows locked (e.g. "settings" for
+        // non-admin roles). Re-seeding now clears those stale flags so the
+        // permissions stay editable on the roles page.
+        create: { roleId: role.id, ...perm, locked: false },
+        update: { ...perm, locked: false },
       });
     }
     roleByShortCode[def.shortCode] = role;
@@ -332,16 +336,12 @@ async function upsertPermissionSubFeatures(roleByShortCode) {
         const sourceRow = existingByModule.get(source.from);
         data[action] = !!(sourceRow && sourceRow[source.action]);
       }
-      // A sub-feature inherits its parent module's lock for this role —
-      // if Settings is locked, its sub-features can't be independently
-      // unlocked around it.
-      const parentRow = existingByModule.get(feature.parentModuleKey);
-      const locked = !!(parentRow && parentRow.locked);
-
       await prisma.rolePermission.upsert({
         where: { roleId_moduleKey: { roleId: role.id, moduleKey: feature.key } },
-        create: { roleId: role.id, moduleKey: feature.key, ...data, locked },
-        update: { ...data, locked },
+        // Same as upsertRoles(): explicitly clear stale `locked` flags left
+        // by older seed versions.
+        create: { roleId: role.id, moduleKey: feature.key, ...data, locked: false },
+        update: { ...data, locked: false },
       });
     }
   }

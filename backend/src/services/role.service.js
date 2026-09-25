@@ -127,19 +127,6 @@ async function updateRole(id, input, actorUserId, req) {
   if (existing.isCrossCampus) throw AppError.forbidden("The Super Admin role cannot be changed.");
   await validateRoleInput(input, req, id);
 
-  if (input.permissions) {
-    const existingByModule = new Map(existing.permissions.map((p) => [p.moduleKey, p]));
-    for (const row of input.permissions) {
-      const current = existingByModule.get(row.moduleKey);
-      // Locked permission rows are server-enforced immutable, regardless
-      // of what the client sends — this is what makes "locked" a real
-      // guarantee rather than a UI-only hint.
-      if (current?.locked) {
-        throw AppError.forbidden(`The "${row.moduleKey}" permission is locked and cannot be changed for this role.`);
-      }
-    }
-  }
-
   await prisma.$transaction(async (tx) => {
     const result = await tx.role.updateMany({
       where: { id, ...(input.expectedVersion !== undefined ? { permissionsVersion: input.expectedVersion } : {}) },
@@ -192,7 +179,6 @@ async function updatePermissionsBatch(input, actorUserId, req) {
       const existing = await tx.role.findUnique({ where: { id: row.roleId }, include: roleInclude });
       if (!existing) throw AppError.notFound("Role no longer exists. Reload roles.");
       if (existing.isCrossCampus) throw AppError.forbidden("Super Admin permissions cannot be changed.");
-      if (row.permissions.some((p) => existing.permissions.some((old) => old.moduleKey === p.moduleKey && old.locked))) throw AppError.forbidden("Locked permissions cannot be changed.");
       const changed = await tx.role.updateMany({ where: { id: row.roleId, permissionsVersion: row.expectedVersion }, data: { permissionsVersion: { increment: 1 } } });
       if (!changed.count) throw AppError.conflict(`${existing.name} changed in another session. Discard and reload before saving. No roles were saved.`);
       for (const permission of row.permissions) {
