@@ -30,9 +30,12 @@ export interface BulkImportResult<TCreated> {
 /** Fetches the generated .xlsx template and triggers a browser download —
  * a plain async function, not a react-query hook, since this is a
  * GET-and-save action rather than data the UI reads or a mutation that
- * changes server state. */
-export async function downloadImportTemplate(): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/bulk-import/template`, {
+ * changes server state. `kind` picks the workbook: "students" and
+ * "teachers" download a single-entity template (what each section's page
+ * hands its staff), omitted keeps the legacy combined file. */
+export async function downloadImportTemplate(kind?: "students" | "teachers"): Promise<void> {
+  const query = kind ? `?kind=${kind}` : "";
+  const res = await fetch(`${API_BASE_URL}/bulk-import/template${query}`, {
     method: "GET",
     credentials: "include",
   });
@@ -43,7 +46,7 @@ export async function downloadImportTemplate(): Promise<void> {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "EWE-Bulk-Import-Template.xlsx";
+  link.download = kind === "students" ? "EWE-Students-Import-Template.xlsx" : kind === "teachers" ? "EWE-Teachers-Import-Template.xlsx" : "EWE-Bulk-Import-Template.xlsx";
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

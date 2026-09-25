@@ -119,7 +119,9 @@ function startTable(sheet, headers) {
   return row;
 }
 
-function buildInstructionsSheet(workbook, { campuses, grades, departments }) {
+function buildInstructionsSheet(workbook, { include = "both", campuses, grades, departments }) {
+  const wantStudents = include !== "teachers";
+  const wantTeachers = include !== "students";
   const sheet = workbook.addWorksheet("Instructions", {
     properties: { tabColor: { argb: "FF2563EB" } },
     views: [{ showGridLines: false }],
@@ -132,9 +134,16 @@ function buildInstructionsSheet(workbook, { campuses, grades, departments }) {
   ];
 
   // ── Header ──
-  const title = sheet.addRow(["EWE School — Bulk Import Template"]);
+  const kindLabel = include === "students" ? "Students" : include === "teachers" ? "Teachers" : "Bulk";
+  const title = sheet.addRow([`EWE School — ${kindLabel} Import Template`]);
   title.getCell(1).font = { bold: true, size: 16, color: { argb: "FF0F1E3C" } };
-  sheet.addRow(["Fill the Students and/or Teachers sheets (one row per person), then upload this file back on the Students or Teachers page."]).font = {
+  const fillLine =
+    include === "students"
+      ? "Fill the Students sheet (one row per student), then upload this file back on the Students page."
+      : include === "teachers"
+        ? "Fill the Teachers sheet (one row per teacher), then upload this file back on the Teachers page."
+        : "Fill the Students and/or Teachers sheets (one row per person), then upload this file back on the Students or Teachers page.";
+  sheet.addRow([fillLine]).font = {
     size: 10,
     italic: true,
     color: { argb: "FF475569" },
@@ -145,7 +154,7 @@ function buildInstructionsSheet(workbook, { campuses, grades, departments }) {
   startSection(sheet, "HOW IT WORKS — 4 STEPS");
   const steps = [
     ["1", "", "Download is this file — check the reference lists below for exact campus/grade/department spellings.", ""],
-    ["2", "", "Fill the Students and/or Teachers sheets. Column order doesn't matter — headers are matched by name.", ""],
+    ["2", "", wantStudents && wantTeachers ? "Fill the Students and/or Teachers sheets. Column order doesn't matter — headers are matched by name." : `Fill the ${wantStudents ? "Students" : "Teachers"} sheet. Column order doesn't matter — headers are matched by name.`, ""],
     ["3", "", "Upload the file back and press the import button for the sheet you filled.", ""],
     ["4", "", "See the result report — rows with mistakes are listed with reasons; fix only those and re-upload.", ""],
   ];
@@ -155,41 +164,51 @@ function buildInstructionsSheet(workbook, { campuses, grades, departments }) {
     row.getCell(3).font = { size: 10 };
     row.getCell(3).alignment = { wrapText: true };
   }
-  const partialNote = sheet.addRow(["", "", "Good to know: the import is row-by-row — a few bad rows never block the good ones. Campuses are never auto-created; Grades, Sections, Departments and Subjects ARE created automatically if new.", ""]);
+  const autoNote =
+    wantStudents && wantTeachers
+      ? "Campuses are never auto-created; Grades, Sections, Departments and Subjects ARE created automatically if new."
+      : wantStudents
+        ? "Campuses are never auto-created; Grades and Sections ARE created automatically if new."
+        : "Campuses are never auto-created; Departments and Subjects ARE created automatically if new.";
+  const partialNote = sheet.addRow(["", "", `Good to know: the import is row-by-row — a few bad rows never block the good ones. ${autoNote}`, ""]);
   partialNote.getCell(3).font = { size: 9, italic: true, color: { argb: "FF64748B" } };
   partialNote.getCell(3).alignment = { wrapText: true };
   sheet.addRow([]);
 
-  // ── Students column guide ──
-  startSection(sheet, "STUDENTS SHEET — COLUMN GUIDE");
-  startTable(sheet, ["Column", "", "What to write", "Example"]);
-  addColumnGuideRow(sheet, { column: "Name", required: true, what: "Student's full name", example: "Ahmed Khan" });
-  addColumnGuideRow(sheet, { column: "Gender", required: true, what: "Exactly MALE or FEMALE (dropdown provided)", example: "MALE" });
-  addColumnGuideRow(sheet, { column: "Campus Name", required: true, what: "Copy EXACTLY from the campus list below — never auto-created", example: campuses[0]?.name ?? "EWE Morning School" });
-  addColumnGuideRow(sheet, { column: "Grade Name", required: true, what: "Existing grade, or a new name (auto-created under that campus)", example: "Grade 6" });
-  addColumnGuideRow(sheet, { column: "Section", required: true, what: "1–2 letters, lower-case becomes UPPER", example: "A" });
-  addColumnGuideRow(sheet, { column: "Date of Birth", required: false, what: "Any Excel date format", example: "15-Mar-2012" });
-  addColumnGuideRow(sheet, { column: "Roll No", required: false, what: "Number or text", example: "12" });
-  addColumnGuideRow(sheet, { column: "Guardian Name", required: false, what: "Parent/guardian full name", example: "Imran Khan" });
-  addColumnGuideRow(sheet, { column: "Guardian Phone", required: false, what: "Contact number", example: "0300-1234567" });
-  addColumnGuideRow(sheet, { column: "Guardian Email", required: false, what: "Must be a valid email if filled", example: "imran@example.com" });
-  addColumnGuideRow(sheet, { column: "Student Contact", required: false, what: "Student's own phone", example: "0311-7654321" });
-  addColumnGuideRow(sheet, { column: "Student Email", required: false, what: "Valid email if filled — creates a student login", example: "ahmed@example.com" });
-  sheet.addRow([]);
+  // ── Students column guide (only in the students / combined workbook) ──
+  if (wantStudents) {
+    startSection(sheet, "STUDENTS SHEET — COLUMN GUIDE");
+    startTable(sheet, ["Column", "", "What to write", "Example"]);
+    addColumnGuideRow(sheet, { column: "Name", required: true, what: "Student's full name", example: "Ahmed Khan" });
+    addColumnGuideRow(sheet, { column: "Gender", required: true, what: "Exactly MALE or FEMALE (dropdown provided)", example: "MALE" });
+    addColumnGuideRow(sheet, { column: "Campus Name", required: true, what: "Copy EXACTLY from the campus list below — never auto-created", example: campuses[0]?.name ?? "EWE Morning School" });
+    addColumnGuideRow(sheet, { column: "Grade Name", required: true, what: "Existing grade, or a new name (auto-created under that campus)", example: "Grade 6" });
+    addColumnGuideRow(sheet, { column: "Section", required: true, what: "1–2 letters, lower-case becomes UPPER", example: "A" });
+    addColumnGuideRow(sheet, { column: "Date of Birth", required: false, what: "Any Excel date format", example: "15-Mar-2012" });
+    addColumnGuideRow(sheet, { column: "Roll No", required: false, what: "Number or text", example: "12" });
+    addColumnGuideRow(sheet, { column: "Guardian Name", required: false, what: "Parent/guardian full name", example: "Imran Khan" });
+    addColumnGuideRow(sheet, { column: "Guardian Phone", required: false, what: "Contact number", example: "0300-1234567" });
+    addColumnGuideRow(sheet, { column: "Guardian Email", required: false, what: "Must be a valid email if filled", example: "imran@example.com" });
+    addColumnGuideRow(sheet, { column: "Student Contact", required: false, what: "Student's own phone", example: "0311-7654321" });
+    addColumnGuideRow(sheet, { column: "Student Email", required: false, what: "Valid email if filled — creates a student login", example: "ahmed@example.com" });
+    sheet.addRow([]);
+  }
 
-  // ── Teachers column guide ──
-  startSection(sheet, "TEACHERS SHEET — COLUMN GUIDE");
-  startTable(sheet, ["Column", "", "What to write", "Example"]);
-  addColumnGuideRow(sheet, { column: "Name", required: true, what: "Teacher's full name", example: "Zainab Qureshi" });
-  addColumnGuideRow(sheet, { column: "Gender", required: true, what: "Exactly MALE or FEMALE (dropdown provided)", example: "FEMALE" });
-  addColumnGuideRow(sheet, { column: "Department Name", required: true, what: "Existing department, or a new name (auto-created)", example: departments[0]?.name ?? "Islamic Studies Department" });
-  addColumnGuideRow(sheet, { column: "Campus Name", required: true, what: "Copy EXACTLY from the campus list below — never auto-created", example: campuses[0]?.name ?? "EWE Morning School" });
-  addColumnGuideRow(sheet, { column: "Joining Date", required: false, what: "Any Excel date format", example: "15-Jan-2024" });
-  addColumnGuideRow(sheet, { column: "Contact", required: false, what: "Phone number", example: "0300-000-1008" });
-  addColumnGuideRow(sheet, { column: "Email", required: false, what: "Valid email — creates a teacher login (must not already exist)", example: "zainab@example.com" });
-  addColumnGuideRow(sheet, { column: "Subjects", required: false, what: "Comma-separated — new subjects are auto-created", example: "Islamiat, Pak Studies" });
-  addColumnGuideRow(sheet, { column: "Salary Amount", required: false, what: "Number only, no text (0 or blank allowed)", example: "37000" });
-  sheet.addRow([]);
+  // ── Teachers column guide (only in the teachers / combined workbook) ──
+  if (wantTeachers) {
+    startSection(sheet, "TEACHERS SHEET — COLUMN GUIDE");
+    startTable(sheet, ["Column", "", "What to write", "Example"]);
+    addColumnGuideRow(sheet, { column: "Name", required: true, what: "Teacher's full name", example: "Zainab Qureshi" });
+    addColumnGuideRow(sheet, { column: "Gender", required: true, what: "Exactly MALE or FEMALE (dropdown provided)", example: "FEMALE" });
+    addColumnGuideRow(sheet, { column: "Department Name", required: true, what: "Existing department, or a new name (auto-created)", example: departments[0]?.name ?? "Islamic Studies Department" });
+    addColumnGuideRow(sheet, { column: "Campus Name", required: true, what: "Copy EXACTLY from the campus list below — never auto-created", example: campuses[0]?.name ?? "EWE Morning School" });
+    addColumnGuideRow(sheet, { column: "Joining Date", required: false, what: "Any Excel date format", example: "15-Jan-2024" });
+    addColumnGuideRow(sheet, { column: "Contact", required: false, what: "Phone number", example: "0300-000-1008" });
+    addColumnGuideRow(sheet, { column: "Email", required: false, what: "Valid email — creates a teacher login (must not already exist)", example: "zainab@example.com" });
+    addColumnGuideRow(sheet, { column: "Subjects", required: false, what: "Comma-separated — new subjects are auto-created", example: "Islamiat, Pak Studies" });
+    addColumnGuideRow(sheet, { column: "Salary Amount", required: false, what: "Number only, no text (0 or blank allowed)", example: "37000" });
+    sheet.addRow([]);
+  }
 
   // ── Reference lists (live data) ──
   startSection(sheet, "REFERENCE — COPY EXACT SPELLINGS FROM HERE");
@@ -202,50 +221,67 @@ function buildInstructionsSheet(workbook, { campuses, grades, departments }) {
 
   // Grades are campus-scoped: the same class name can exist per campus with
   // its own subjects/fees, so the reference list is grouped by campus.
-  const gradeHeader = sheet.addRow(["Grades per Campus (new names in the Students sheet are auto-created)"]);
-  gradeHeader.getCell(1).font = { bold: true, size: 10 };
-  const gradesByCampus = new Map();
-  for (const g of grades) {
-    if (!gradesByCampus.has(g.campusName)) gradesByCampus.set(g.campusName, []);
-    gradesByCampus.get(g.campusName).push(g.name);
+  // Only shown in the students / combined workbook — teacher rows never
+  // reference grades.
+  if (wantStudents) {
+    const gradeHeader = sheet.addRow(["Grades per Campus (new names in the Students sheet are auto-created)"]);
+    gradeHeader.getCell(1).font = { bold: true, size: 10 };
+    const gradesByCampus = new Map();
+    for (const g of grades) {
+      if (!gradesByCampus.has(g.campusName)) gradesByCampus.set(g.campusName, []);
+      gradesByCampus.get(g.campusName).push(g.name);
+    }
+    if (gradesByCampus.size === 0) sheet.addRow(["(none yet)"]).font = { italic: true, size: 10 };
+    for (const [campusName, names] of gradesByCampus) {
+      const row = sheet.addRow([campusName, "", names.join(", ")]);
+      row.getCell(1).font = { italic: true, bold: true, size: 10 };
+      row.getCell(3).font = { size: 10 };
+      row.getCell(3).alignment = { wrapText: true };
+    }
+    sheet.addRow([]);
   }
-  if (gradesByCampus.size === 0) sheet.addRow(["(none yet)"]).font = { italic: true, size: 10 };
-  for (const [campusName, names] of gradesByCampus) {
-    const row = sheet.addRow([campusName, "", names.join(", ")]);
-    row.getCell(1).font = { italic: true, bold: true, size: 10 };
-    row.getCell(3).font = { size: 10 };
-    row.getCell(3).alignment = { wrapText: true };
-  }
-  sheet.addRow([]);
 
-  const deptHeader = sheet.addRow(["Departments (new names in the Teachers sheet are auto-created)"]);
-  deptHeader.getCell(1).font = { bold: true, size: 10 };
-  if (departments.length === 0) sheet.addRow(["(none yet)"]).font = { italic: true, size: 10 };
-  departments.forEach((d) => sheet.addRow([d.name]).font = { size: 10 });
+  if (wantTeachers) {
+    const deptHeader = sheet.addRow(["Departments (new names in the Teachers sheet are auto-created)"]);
+    deptHeader.getCell(1).font = { bold: true, size: 10 };
+    if (departments.length === 0) sheet.addRow(["(none yet)"]).font = { italic: true, size: 10 };
+    departments.forEach((d) => sheet.addRow([d.name]).font = { size: 10 });
+  }
 
   return sheet;
 }
 
-/** Builds the downloadable .xlsx template — 3 sheets (Instructions,
- * Students, Teachers), always reflecting whatever Campuses/Grades/
- * Departments currently exist so the Instructions sheet's reference lists
- * never go stale. */
-async function generateImportTemplate() {
+/** Builds the downloadable .xlsx template — an Instructions sheet plus one
+ * data sheet per requested entity (`include`: "students", "teachers", or
+ * "both" for the legacy combined workbook), always reflecting whatever
+ * Campuses/Grades/Departments currently exist so the Instructions sheet's
+ * reference lists never go stale. Each section's download asks for only
+ * its own kind, so the Students page hands staff a students-only file and
+ * the Teachers page a teachers-only one. */
+async function generateImportTemplate({ include = "both" } = {}) {
+  if (!["students", "teachers", "both"].includes(include)) {
+    throw AppError.badRequest("Unknown template kind — use \"students\", \"teachers\", or omit for both.");
+  }
+  const wantStudents = include !== "teachers";
+  const wantTeachers = include !== "students";
+
   const [campuses, grades, departments] = await Promise.all([
     prisma.campus.findMany({ where: { status: "ACTIVE" }, select: { name: true }, orderBy: { name: "asc" } }),
-    prisma.grade.findMany({ where: { deletedAt: null }, select: { name: true, campus: { select: { name: true } } }, orderBy: [{ campusId: "asc" }, { name: "asc" }] }).then((rows) =>
-      rows.map((g) => ({ name: g.name, campusName: g.campus.name })),
-    ),
-    prisma.department.findMany({ select: { name: true }, orderBy: { name: "asc" } }),
+    wantStudents
+      ? prisma.grade.findMany({ where: { deletedAt: null }, select: { name: true, campus: { select: { name: true } } }, orderBy: [{ campusId: "asc" }, { name: "asc" }] }).then((rows) =>
+          rows.map((g) => ({ name: g.name, campusName: g.campus.name })),
+        )
+      : Promise.resolve([]),
+    wantTeachers ? prisma.department.findMany({ select: { name: true }, orderBy: { name: "asc" } }) : Promise.resolve([]),
   ]);
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "EWE School Management System";
   workbook.created = new Date();
 
-  buildInstructionsSheet(workbook, { campuses, grades, departments });
-  buildDataSheet(workbook, "Students", STUDENT_COLUMNS);
-  buildDataSheet(workbook, "Teachers", TEACHER_COLUMNS);
+  buildInstructionsSheet(workbook, { include, campuses, grades, departments });
+  if (wantStudents) buildDataSheet(workbook, "Students", STUDENT_COLUMNS);
+  if (wantTeachers) buildDataSheet(workbook, "Teachers", TEACHER_COLUMNS);
 
   return workbook;
 }

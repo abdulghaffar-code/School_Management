@@ -3,10 +3,25 @@ const { AppError } = require("../utils/appError");
 const { asyncHandler } = require("../utils/asyncHandler");
 const { sendSuccess } = require("../utils/apiResponse");
 
+// One workbook per download button: the Students page asks for kind=students
+// (a students-only file), the Teachers page for kind=teachers, and no kind
+// keeps the legacy combined workbook with both sheets.
+const TEMPLATE_KINDS = {
+  students: "EWE-Students-Import-Template.xlsx",
+  teachers: "EWE-Teachers-Import-Template.xlsx",
+};
+
 const template = asyncHandler(async (req, res) => {
-  const workbook = await bulkImportService.generateImportTemplate();
+  const kind = req.query.kind;
+  if (kind !== undefined && !(kind in TEMPLATE_KINDS)) {
+    throw AppError.badRequest('Unknown template kind — use "students" or "teachers".');
+  }
+  const include = kind ?? "both";
+  const filename = TEMPLATE_KINDS[kind] ?? "EWE-Bulk-Import-Template.xlsx";
+
+  const workbook = await bulkImportService.generateImportTemplate({ include });
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-  res.setHeader("Content-Disposition", 'attachment; filename="EWE-Bulk-Import-Template.xlsx"');
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
   await workbook.xlsx.write(res);
   res.end();
 });

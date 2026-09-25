@@ -17,6 +17,13 @@ import {
 
 type Step = "intro" | "upload" | "results";
 
+/** Which entity this copy of the wizard serves — the Students page mounts
+ * it with "students", the Teachers page with "teachers", so each download
+ * is a single-sheet template and each upload runs one endpoint. */
+export type BulkImportEntity = "students" | "teachers";
+
+const ENTITY_LABEL = { students: "Students", teachers: "Teachers" } as const;
+
 interface ImportRun {
   label: "Students" | "Teachers";
   result: BulkImportResult<{ row: number; name: string }>;
@@ -25,14 +32,23 @@ interface ImportRun {
 /**
  * Self-service bulk import wizard: download a template (server-generated,
  * required columns marked red — see bulkImport.service.js on the
- * backend), fill it in, upload it back. Students and Teachers are two
- * separate backend endpoints reading two separate sheets of the same
- * workbook, so this step offers one button per entity — click either or
- * both depending on what the uploaded file has filled in. Each result is
- * a partial-success report (X created, Y failed with per-row reasons),
+ * backend), fill it in, upload it back. The `entity` prop scopes the whole
+ * flow to one section — Students page → students-only template + student
+ * import, Teachers page → teachers-only template + teacher import — so
+ * staff never see the other section's sheet at all. Each result is a
+ * partial-success report (X created, Y failed with per-row reasons),
  * never all-or-nothing, so a handful of bad rows never blocks the rest.
  */
-export function BulkImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function BulkImportModal({
+  open,
+  onClose,
+  entity = "students",
+}: {
+  open: boolean;
+  onClose: () => void;
+  entity?: BulkImportEntity;
+}) {
+  const label = ENTITY_LABEL[entity];
   const [step, setStep] = useState<Step>("intro");
   const [file, setFile] = useState<File | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -41,7 +57,8 @@ export function BulkImportModal({ open, onClose }: { open: boolean; onClose: () 
 
   const importStudents = useImportStudents();
   const importTeachers = useImportTeachers();
-  const isPending = importStudents.isPending || importTeachers.isPending;
+  const activeImport = entity === "students" ? importStudents : importTeachers;
+  const isPending = activeImport.isPending;
 
   const resetAndClose = () => {
     setStep("intro");
@@ -55,7 +72,7 @@ export function BulkImportModal({ open, onClose }: { open: boolean; onClose: () 
     setDownloading(true);
     setError("");
     try {
-      await downloadImportTemplate();
+      await downloadImportTemplate(entity);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Unable to download the template. Please try again.");
     } finally {
@@ -68,18 +85,19 @@ export function BulkImportModal({ open, onClose }: { open: boolean; onClose: () 
     setError("");
   };
 
-  const runImport = async (kind: "Students" | "Teachers") => {
+  const runImport = async () => {
     if (!file) {
       setError("Please choose the filled-in template file first.");
       return;
     }
     setError("");
     try {
-      const result = kind === "Students" ? await importStudents.mutateAsync(file) : await importTeachers.mutateAsync(file);
-      setRuns((prev) => [...prev, { label: kind, result }]);
+      const mutation = entity === "students" ? importStudents : importTeachers;
+      const result = await mutation.mutateAsync(file);
+      setRuns((prev) => [...prev, { label, result }]);
       setStep("results");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : `Unable to import ${kind.toLowerCase()}. Please try again.`);
+      setError(err instanceof ApiError ? err.message : `Unable to import ${label.toLowerCase()}. Please try again.`);
     }
   };
 
@@ -98,7 +116,7 @@ export function BulkImportModal({ open, onClose }: { open: boolean; onClose: () 
       open={open}
       onClose={resetAndClose}
       title="Import from Excel"
-      description="Bulk-add students and teachers from a spreadsheet"
+      description={`Bulk-add ${label.toLowerCase()} from a spreadsheet`}
       width="max-w-3xl"
       footer={
         step === "results" ? (
@@ -120,9 +138,10 @@ export function BulkImportModal({ open, onClose }: { open: boolean; onClose: () 
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-muted">Step 1</p>
             <p className="mt-1 text-sm text-navy-900">
-              Download the template. It has separate sheets for Students and Teachers, with required fields marked in
-              red and optional ones in grey — plus an Instructions sheet listing your existing campuses, grades, and
-              departments. Fill in one row per person.
+              Download the {label.toLowerCase()} template. It has just the one {label.toLowerCase()} sheet (required
+              fields marked in red, optional in grey) plus an Instructions sheet listing your existing
+              {entity === "students" ? " campuses and grades" : " campuses and departments"}. Fill in one row per
+              {entity === "students" ? " student" : " teacher"}.
             </p>
             <Button variant="outline" className="mt-3" onClick={handleDownloadTemplate} disabled={downloading}>
               <Icon name="download" size={15} />
@@ -132,8 +151,9 @@ export function BulkImportModal({ open, onClose }: { open: boolean; onClose: () 
           <div className="border-t border-border pt-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted">Step 2</p>
             <p className="mt-1 text-sm text-navy-900">
-              Come back here and upload the filled-in file. Campus names must already exist; Grade, Section, and
-              Department names are created automatically if they&apos;re new.
+              Come back here and upload the filled-in file. Campus names must already exist;
+              {entity === "students" ? " Grade" : " Department"} and
+              {entity === "students" ? " Section" : " Subject"} names are created automatically if they&apos;re new.
             </p>
             <Button className="mt-3" onClick={() => setStep("upload")}>
               <Icon name="upload" size={15} />
@@ -157,20 +177,13 @@ export function BulkImportModal({ open, onClose }: { open: boolean; onClose: () 
             {file && <p className="mt-1.5 text-xs text-muted">Selected: {file.name}</p>}
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <Button variant="outline" className="flex-1" onClick={() => runImport("Students")} disabled={isPending}>
-              <Icon name="user-plus" size={15} />
-              {importStudents.isPending ? "Importing..." : "Import Students from this file"}
-            </Button>
-            <Button variant="outline" className="flex-1" onClick={() => runImport("Teachers")} disabled={isPending}>
-              <Icon name="user-check" size={15} />
-              {importTeachers.isPending ? "Importing..." : "Import Teachers from this file"}
-            </Button>
-          </div>
+          <Button variant="outline" className="w-full" onClick={runImport} disabled={isPending}>
+            <Icon name={entity === "students" ? "user-plus" : "user-check"} size={15} />
+            {isPending ? "Importing..." : `Import ${label} from this file`}
+          </Button>
 
           <p className="text-xs text-muted">
-            The Students and Teachers sheets are read independently — click one button, then the other, if your file
-            has both filled in.
+            This import reads the {label} sheet of the uploaded workbook — rows in any other sheet are ignored.
           </p>
 
           {error && <p className="rounded-lg bg-critical/5 px-3 py-2 text-sm font-medium text-critical">{error}</p>}

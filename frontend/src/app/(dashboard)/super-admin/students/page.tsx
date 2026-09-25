@@ -438,7 +438,7 @@ export default function StudentsDirectoryPage() {
           showToast("Student enrolled", `${student.name} has been added to ${student.className}.`);
         }}
       />
-      <BulkImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+      <BulkImportModal open={importOpen} onClose={() => setImportOpen(false)} entity="students" />
       <StudentEditModal
         student={editTarget}
         onClose={() => setEditTarget(null)}

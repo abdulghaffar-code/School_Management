@@ -63,8 +63,9 @@ export default function TeachersDirectoryPage() {
         description="Manage teacher profiles, department mapping, and salary status."
         actions={
           <div className="flex items-center gap-2">
-            {/* Same bulk-import wizard as the Students directory — the
-             * shared template's Teachers sheet feeds this endpoint. */}
+            {/* Same bulk-import wizard as the Students directory, but scoped
+             * to teachers — it downloads a teachers-only template and feeds
+             * the teachers endpoint only. */}
             <Button variant="outline" disabled={!can(access, "teachers", "create")} onClick={() => setImportOpen(true)}>
               <Icon name="upload" size={15} />
               Bulk Import
@@ -201,7 +202,7 @@ export default function TeachersDirectoryPage() {
         </p>
       </Card>
 
-      <BulkImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+      <BulkImportModal open={importOpen} onClose={() => setImportOpen(false)} entity="teachers" />
       <AddTeacherModal
         open={addOpen}
         onClose={() => setAddOpen(false)}
