@@ -45,8 +45,10 @@ async function getOverview(campusScope, queryCampusId) {
     feeService.getCollectionTrend(campusScope, 6, queryCampusId),
     expenseService.getTotalExpenses(effectiveCampusId, { from: startOfMonth }),
     attendanceService.getAttendanceOverview(campusScope, queryCampusId),
-    prisma.teacherSalaryRecord.count({ where: { status: "PAID", periodYear: now.getFullYear(), periodMonth: now.getMonth() + 1, ...campusWhere } }),
-    prisma.teacherSalaryRecord.count({ where: { status: "PENDING", periodYear: now.getFullYear(), periodMonth: now.getMonth() + 1, ...campusWhere } }),
+    // Archived teachers' stale monthly records count as neither paid nor
+    // pending — the payroll overview doesn't list them either.
+    prisma.teacherSalaryRecord.count({ where: { status: "PAID", periodYear: now.getFullYear(), periodMonth: now.getMonth() + 1, teacher: { status: { not: "ARCHIVED" } }, ...campusWhere } }),
+    prisma.teacherSalaryRecord.count({ where: { status: "PENDING", periodYear: now.getFullYear(), periodMonth: now.getMonth() + 1, teacher: { status: { not: "ARCHIVED" } }, ...campusWhere } }),
     activityService.listActivity({ page: 1, pageSize: 8, campusId: queryCampusId }, campusScope),
     alertsService.getAlerts(campusScope, 5, queryCampusId),
   ]);

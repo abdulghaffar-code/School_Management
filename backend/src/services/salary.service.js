@@ -126,6 +126,10 @@ async function listSalaryRecords(query, campusScope) {
     ...(effectiveCampusId ? { campusId: effectiveCampusId } : {}),
     ...(query.teacherId ? { teacherId: query.teacherId } : {}),
     ...(query.status ? { status: query.status } : {}),
+    // Payroll management table mirrors the overview: archived teachers'
+    // records stay out of view (their history remains reachable from the
+    // teacher profile's own salary-history endpoints).
+    teacher: { status: { not: "ARCHIVED" } },
   };
   const [rows, total] = await Promise.all([
     prisma.teacherSalaryRecord.findMany({
@@ -176,8 +180,9 @@ async function paySalary(recordId, { amount, method }, actorUserId, req, campusS
     if (target && campusScope && target.campusId !== campusScope) {
       throw AppError.notFound("Salary record not found.");
     }
-    const record = await tx.teacherSalaryRecord.findUnique({ where: { id: recordId }, include: { payments: true } });
+    const record = await tx.teacherSalaryRecord.findUnique({ where: { id: recordId }, include: { payments: true, teacher: { select: { status: true } } } });
     if (!record) throw AppError.notFound("Salary record not found.");
+    if (record.teacher.status === "ARCHIVED") throw AppError.conflict("This teacher is archived — restore them before recording a payment.");
     if (record.status === "PAID") throw AppError.conflict("This salary record has already been paid.");
 
     const paidSoFar = sumPayments(record.payments);
@@ -236,6 +241,11 @@ async function payAllSalaries({ method }, actorUserId, req, campusScope) {
       periodMonth,
       status: { in: ["PENDING", "PARTIALLY_PAID"] },
       ...(campusScope ? { campusId: campusScope } : {}),
+      // Deleted (ARCHIVED) teachers keep their PENDING monthly records
+      // behind — without this filter "Pay All" would silently pay ghosts:
+      // the overview only lists ACTIVE/ON_LEAVE teachers, so staff would
+      // see 2 rows but pay 4 records.
+      teacher: { status: { not: "ARCHIVED" } },
     },
     include: { payments: true, teacher: true },
     orderBy: { teacherId: "asc" },
@@ -253,6 +263,9 @@ async function payAllSalaries({ method }, actorUserId, req, campusScope) {
         include: { payments: true, teacher: true },
       });
       if (!record || record.status === "PAID") continue;
+      // Archived between the preview and this confirm — same ghost-payment
+      // guard as the candidates query above.
+      if (record.teacher.status === "ARCHIVED") continue;
       const remaining = Number(record.amount) - sumPayments(record.payments);
       if (remaining <= CENTS_EPSILON) continue;
 
