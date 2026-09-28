@@ -191,7 +191,25 @@ function buildUrl(path: string, query?: RequestOptions["query"]) {
 async function handleResponse<T>(res: Response, auth: boolean, isRetry: boolean, retry: (isRetry: true) => Promise<T>): Promise<T> {
   // A 204 or an empty body has nothing to parse.
   const text = await res.text();
-  const json = text ? JSON.parse(text) : { success: res.ok };
+  let json: { success?: boolean; data?: unknown; error?: { message?: string; details?: Record<string, string[]> } };
+  try {
+    json = text ? JSON.parse(text) : { success: res.ok };
+  } catch {
+    // Non-JSON body — the one real-world case is Vercel's edge firewall
+    // answering a challenged request with its "Security Checkpoint" HTML
+    // page (403, X-Vercel-Mitigated: challenge). An XHR can never solve
+    // that JS challenge, so surface a clear, retryable message instead of
+    // letting JSON.parse throw a raw SyntaxError at the UI. Marked
+    // transient so session hydration doesn't read it as "logged out".
+    throw new ApiError(
+      res.status,
+      res.status === 403
+        ? "A security check blocked this request. Please refresh the page and try again."
+        : "Unexpected server response. Please try again.",
+      undefined,
+      true,
+    );
+  }
 
   if (res.status === 401 && auth && !isRetry) {
     let refreshed: boolean;
