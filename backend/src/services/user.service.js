@@ -2,10 +2,13 @@ const { prisma } = require("../config/prisma");
 const { AppError } = require("../utils/appError");
 const { toPrismaPage, buildMeta } = require("../utils/pagination");
 const { resolveCampusFilter } = require("../utils/campusFilter");
-const { verifyPassword } = require("../utils/password");
+const { hashPassword, generateTempPassword, verifyPassword } = require("../utils/password");
 const { writeAuditLog } = require("./audit.service");
 const authService = require("./auth.service");
 const { toSessionUser } = authService;
+const { assertCanAssignRole } = require("./roleAssignment.service");
+const mailerService = require("./mailer.service");
+const { env } = require("../config/env");
 
 function serializeUser(user) {
   return {
@@ -50,6 +53,98 @@ async function listUsers(query, campusScope) {
   ]);
 
   return { data: rows.map(serializeUser), meta: buildMeta(query, total) };
+}
+
+/**
+ * Creates a standalone portal login — email + assigned role, with no
+ * student/teacher/guardian profile attached. This is how a SECOND (third,
+ * ...) Super Admin account comes to exist: the seed script only ever
+ * bootstraps one, and every other account-creation path in the system
+ * (createTeacher, createStudent) is a side effect of enrolling a person.
+ *
+ * Authorization is deliberately NOT a simple permission bit:
+ *   - `assertCanAssignRole` is the exact guard role assignment already
+ *     uses everywhere else: only a cross-campus (Super Admin) actor may
+ *     assign the Super Admin role, and no one may assign a role carrying
+ *     permissions beyond their own. A campus-scoped admin with
+ *     settings.userAccounts:edit can therefore create accounts for their
+ *     own campus, but can never mint an admin above themselves.
+ *   - The route additionally requires settings + settings.userAccounts
+ *     edit (see users.routes.js).
+ *   - scopeCampus already rejected any body campusId other than the
+ *     caller's own scope for a campus-scoped actor.
+ *
+ * A cross-campus target role (Super Admin) ignores campusId entirely —
+ * those accounts are "All Campuses" by definition (User.campusId null is
+ * the documented cross-campus default; see session.tsx / scopeCampus).
+ * A campus-scoped target role must land on a real campus, or the account
+ * would be unable to make a single request (scopeCampus rejects
+ * campus-less non-cross-campus users), so it defaults to the caller's
+ * own scope.
+ *
+ * Returns the generated temporary password exactly once (same contract as
+ * createTeacher), and fires the welcome email off the request path for
+ * the same reason: SMTP must never delay or roll back account creation.
+ */
+async function createUserAccount(input, actorUser, req, campusScope) {
+  await assertCanAssignRole(actorUser, input.roleId);
+
+  const role = await prisma.role.findUnique({ where: { id: input.roleId } });
+  if (!role) throw AppError.badRequest("Selected role does not exist.");
+
+  const existing = await prisma.user.findUnique({ where: { email: input.email } });
+  if (existing) throw AppError.conflict(`An account already exists for ${input.email}.`);
+
+  const campusId = role.isCrossCampus ? null : input.campusId ?? campusScope ?? null;
+  if (!role.isCrossCampus && !campusId) {
+    throw AppError.badRequest("Select a campus for this account.");
+  }
+  if (campusId) {
+    const campus = await prisma.campus.findUnique({ where: { id: campusId } });
+    if (!campus) throw AppError.badRequest("Selected campus does not exist.");
+  }
+
+  const tempPassword = generateTempPassword();
+  const user = await prisma.user.create({
+    data: {
+      email: input.email,
+      passwordHash: await hashPassword(tempPassword),
+      roleId: role.id,
+      campusId,
+      mustChangePassword: true,
+    },
+    include: { role: true },
+  });
+
+  await writeAuditLog({
+    actorUserId: actorUser.id,
+    action: "CREATE_USER_ACCOUNT",
+    entityType: "User",
+    entityId: user.id,
+    afterData: { email: user.email, roleId: role.id, roleName: role.name, campusId },
+    req,
+  });
+
+  const credentials = [{ userId: user.id, label: `${role.name} Login`, email: user.email, roleName: role.name, password: tempPassword }];
+
+  // Fire-and-forget, deliberately not awaited — identical to
+  // teacher.service.js#createTeacher: a slow/unreachable SMTP must never
+  // delay the API response or roll back an already-created account. Each
+  // send is individually wrapped so a rejected promise can't surface as
+  // an unhandled rejection.
+  for (const cred of credentials) {
+    (async () => {
+      try {
+        const inviteToken = await authService.createLoginInviteToken(cred.userId);
+        const loginUrl = `${env.FRONTEND_URL}/welcome?token=${inviteToken}`;
+        await mailerService.sendWelcomeEmail({ to: cred.email, name: cred.label, roleName: cred.roleName, password: cred.password, loginUrl });
+      } catch (err) {
+        console.warn(`[mailer] Welcome email flow failed for ${cred.email}:`, err.message);
+      }
+    })();
+  }
+
+  return { user: serializeUser(user), credentials, emailAttempted: mailerService.isMailerConfigured() };
 }
 
 async function updateUserStatus(id, status, actorUser, req) {
@@ -215,4 +310,4 @@ async function updateMyProfile(actorUser, input, req) {
   return { user: toSessionUser(fresh), tokens };
 }
 
-module.exports = { listUsers, updateUserStatus, switchMyCampus, updateMyProfile, serializeUser };
+module.exports = { listUsers, createUserAccount, updateUserStatus, switchMyCampus, updateMyProfile, serializeUser };

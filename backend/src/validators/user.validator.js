@@ -32,4 +32,15 @@ const updateMyProfileSchema = z.object({
     .optional(),
 });
 
-module.exports = { listUsersQuerySchema, updateUserStatusSchema, switchMyCampusSchema, updateMyProfileSchema };
+// POST /users — a standalone portal login (email + role, no student or
+// teacher profile attached). campusId is deliberately optional: it's only
+// meaningful when the TARGET role isn't cross-campus (a Super Admin login
+// always lands in "All Campuses" mode) — the service resolves and
+// validates it against the caller's own scope.
+const createUserSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email address."),
+  roleId: z.string().trim().min(1, "Role is required."),
+  campusId: z.string().trim().min(1).optional(),
+});
+
+module.exports = { listUsersQuerySchema, updateUserStatusSchema, switchMyCampusSchema, updateMyProfileSchema, createUserSchema };

@@ -147,9 +147,10 @@ export default function RolePermissionsPage() {
           <p className="text-sm font-bold text-navy-900">Super Admin Role Inherits All Permissions</p>
           <p className="mt-1 text-sm text-brand-900/70">
             The Super Admin role is cross-campus and always has full access — its permissions cannot be edited
-            here. Every module section carries its own Edit control: click Edit, adjust the
-            View / Create / Edit / Delete toggles of that section (its sub-features included), then Save or Cancel
-            for that section alone.
+            here. Need more than one Super Admin? Expand the Super Admin role below and use
+            <span className="font-bold text-navy-900"> Add login account</span> to create a second one. Every module
+            section carries its own Edit control: click Edit, adjust the View / Create / Edit / Delete toggles of
+            that section (its sub-features included), then Save or Cancel for that section alone.
           </p>
         </div>
       </Card>
@@ -186,7 +187,7 @@ export default function RolePermissionsPage() {
 
                   {expanded === role.id && (
                     <div className="px-6 pb-6">
-                      <RoleDetails role={role} roles={fetchedRoles} disabled={savingKey !== null || roleEditing} />
+                      <RoleDetails role={role} roles={fetchedRoles} disabled={savingKey !== null || roleEditing} onAccountCreated={() => refetch()} />
                       {roleEditing && <p className="mb-3 text-sm text-info">One or more sections are being edited. Save or cancel each section before editing role details.</p>}
                       {role.permissions.length === 0 ? (
                         <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted">

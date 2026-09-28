@@ -2,6 +2,35 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, storeUser, type StoredUser } from "../api-client";
 import { useSession } from "../session";
 
+/** POST /users — a standalone portal login (email + role, no student or
+ * teacher profile attached). This is how a second (third, ...) Super Admin
+ * account is created: `roleId` may be the Super Admin role, server-side
+ * guarded so only a Super Admin can assign it. `campusId` is only needed
+ * when the target role isn't cross-campus. */
+export interface CreateAccountInput {
+  email: string;
+  roleId: string;
+  campusId?: string;
+}
+
+export interface CreatedAccount {
+  user: { id: string; email: string; role: string; roleName: string };
+  credentials: { label: string; email: string; roleName: string; password: string }[];
+  emailAttempted: boolean;
+}
+
+export function useCreateAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateAccountInput) => apiFetch<CreatedAccount>("/users", { method: "POST", body: input }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["users"] });
+      queryClient.invalidateQueries({ queryKey: ["roles"] });
+      queryClient.invalidateQueries({ queryKey: ["role-users"] });
+    },
+  });
+}
+
 export interface UpdateMyProfileInput {
   phone?: string;
   email?: string;

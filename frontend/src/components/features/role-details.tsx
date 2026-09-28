@@ -4,13 +4,16 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-client";
 import { useAccess, can } from "@/lib/access";
 import { useDepartments } from "@/lib/api/departments";
+import { AddLoginAccountModal } from "@/components/features/add-login-account-modal";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Input, Field, Select, Textarea } from "@/components/ui/form";
+import { Icon } from "@/components/ui/icon";
 import type { Role } from "@/lib/types";
 
-export function RoleDetails({ role, roles, disabled }: { role: Role; roles: Role[]; disabled: boolean }) {
+export function RoleDetails({ role, roles, disabled, onAccountCreated }: { role: Role; roles: Role[]; disabled: boolean; onAccountCreated?: () => void }) {
   const [mode, setMode] = useState<"edit" | "delete" | "users" | null>(null);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [name, setName] = useState(role.name);
   const [description, setDescription] = useState(role.description);
   const [departmentId, setDepartmentId] = useState(role.departmentId ?? "");
@@ -23,6 +26,10 @@ export function RoleDetails({ role, roles, disabled }: { role: Role; roles: Role
   const { data: departments = [] } = useDepartments();
   const users = useQuery({ queryKey: ["role-users", role.id, page], enabled: mode === "users", queryFn: () => apiFetch<{ id: string; email: string; status: string }[]>(`/users?roleId=${encodeURIComponent(role.id)}&page=${page}&pageSize=20`) });
   const editAllowed = can(access, "settings", "edit") && can(access, "settings.rolesAndPermissions", "edit") && !role.isCrossCampus;
+  // Creating a standalone login for this role (e.g. a second Super Admin)
+  // — same permission the backend's POST /users gate requires; the server
+  // re-checks it anyway, this is just to avoid a doomed button.
+  const accountAllowed = can(access, "settings", "edit") && can(access, "settings.userAccounts", "edit");
   const removeAllowed = can(access, "settings", "delete") && can(access, "settings.rolesAndPermissions", "delete") && !role.builtIn && !role.userCount;
   const save = async () => {
     if (busy) return;
@@ -40,6 +47,7 @@ export function RoleDetails({ role, roles, disabled }: { role: Role; roles: Role
     <div className="mb-4 flex flex-wrap gap-2">
       {editAllowed && <Button variant="outline" disabled={disabled} onClick={openEdit}>Edit details</Button>}
       {can(access, "settings") && can(access, "settings.userAccounts") && <Button variant="outline" onClick={() => { setError(""); setPage(1); setMode("users"); }}>View assigned users ({role.userCount})</Button>}
+      {accountAllowed && <Button variant="outline" onClick={() => setAccountModalOpen(true)}><Icon name="user-plus" size={14} />Add login account</Button>}
       {removeAllowed && <Button variant="danger" disabled={disabled} onClick={() => { setError(""); setMode("delete"); }}>Delete role</Button>}
     </div>
     <Modal open={mode !== null} onClose={() => { if (!busy) setMode(null); }} title={mode === "edit" ? "Edit role details" : mode === "delete" ? "Delete role" : "Assigned users"} footer={mode !== "users" ? <Button disabled={busy || (mode === "edit" && (!name.trim() || !description.trim()))} onClick={save}>{busy ? "Saving…" : mode === "delete" ? "Confirm deletion" : "Save details"}</Button> : undefined}>
@@ -57,5 +65,11 @@ export function RoleDetails({ role, roles, disabled }: { role: Role; roles: Role
       </div>}
       {error && <p role="alert" className="mt-3 text-critical">{error}</p>}
     </Modal>
+    <AddLoginAccountModal
+      role={role}
+      open={accountModalOpen}
+      onClose={() => setAccountModalOpen(false)}
+      onCreated={() => { onAccountCreated?.(); }}
+    />
   </>;
 }

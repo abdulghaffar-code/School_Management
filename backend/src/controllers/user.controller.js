@@ -8,6 +8,11 @@ const list = asyncHandler(async (req, res) => {
   sendList(res, data, meta);
 });
 
+const create = asyncHandler(async (req, res) => {
+  const { user, credentials, emailAttempted } = await userService.createUserAccount(req.body, req.user, req, req.campusScope);
+  sendSuccess(res, 201, { user, credentials, emailAttempted });
+});
+
 const updateStatus = asyncHandler(async (req, res) => {
   // The full req.user is passed (not just its id) so the service can apply
   // its campus-scope and super-admin-protection checks.
@@ -29,4 +34,4 @@ const updateMyProfile = asyncHandler(async (req, res) => {
   sendSuccess(res, 200, { user });
 });
 
-module.exports = { list, updateStatus, switchMyCampus, updateMyProfile };
+module.exports = { list, create, updateStatus, switchMyCampus, updateMyProfile };
