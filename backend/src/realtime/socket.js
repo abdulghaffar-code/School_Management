@@ -27,6 +27,12 @@ function attachRealtime(httpServer) {
     // utils/cookies.js) is actually attached to the handshake request —
     // Socket.IO's default path of /socket.io/ falls outside that scope.
     path: "/api/socket.io",
+    // Vercel's proxy normalizes a trailing slash (308-redirects
+    // /api/socket.io/?... to /api/socket.io?...), so the handshake can
+    // reach the backend WITHOUT the trailing slash engine.io adds to its
+    // default path — which would 404 every polling request. Accept both
+    // forms so socket.io works through the same-origin /api rewrite.
+    addTrailingSlash: false,
     cors: {
       origin: env.CORS_ORIGIN.split(",").map((o) => o.trim()),
       credentials: true,
