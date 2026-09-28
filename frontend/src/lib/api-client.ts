@@ -18,8 +18,20 @@
 // to set, which made login bounce straight back to the sign-in page).
 // Local dev keeps using the absolute localhost URL so it works without the
 // rewrite plumbing.
+// Production ALWAYS talks to this origin's own /api path (next.config.ts
+// rewrites it to the real backend), even when NEXT_PUBLIC_API_URL is set
+// to an absolute backend URL. Going cross-origin in production is a
+// footgun: the API becomes a second origin, so every call — login
+// included — needs the backend's CORS_ORIGIN to list this exact Vercel
+// domain. A domain missing from that list blocks login outright with a
+// CORS error no matter how correct the credentials are (which is exactly
+// what happened on a freshly-renamed Vercel domain), and the session
+// cookies become third-party, which iOS Safari drops. Dev keeps honoring
+// NEXT_PUBLIC_API_URL (defaulting to http://localhost:5000/api).
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "production" ? "/api" : "http://localhost:5000/api");
+  process.env.NODE_ENV === "production"
+    ? "/api"
+    : process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
 
 const USER_KEY = "ewe.auth.user";
 
