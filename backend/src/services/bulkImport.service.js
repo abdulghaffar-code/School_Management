@@ -51,7 +51,9 @@ const OPTIONAL_FONT = { bold: true, color: { argb: "FF0F1E3C" } };
 // Template generation
 // =========================================================================
 
-function buildDataSheet(workbook, sheetName, columns, { genderDropdown = true } = {}) {
+const MAX_DROPDOWN_ROWS = 300;
+
+function buildDataSheet(workbook, sheetName, columns, { dropdowns = {} } = {}) {
   const sheet = workbook.addWorksheet(sheetName);
   sheet.columns = columns.map((c) => ({ header: c.header, key: c.key, width: c.width }));
 
@@ -64,19 +66,40 @@ function buildDataSheet(workbook, sheetName, columns, { genderDropdown = true } 
   });
   sheet.views = [{ state: "frozen", ySplit: 1 }];
 
-  if (genderDropdown) {
-    const genderColIndex = columns.findIndex((c) => c.key === "gender") + 1;
-    if (genderColIndex > 0) {
-      for (let row = 2; row <= 300; row++) {
-        sheet.getCell(row, genderColIndex).dataValidation = {
-          type: "list",
-          allowBlank: false,
-          formulae: ['"MALE,FEMALE"'],
-          showErrorMessage: true,
-          errorTitle: "Invalid Gender",
-          error: "Please choose MALE or FEMALE from the dropdown.",
-        };
-      }
+  // Inline list validations (e.g. Gender's fixed MALE/FEMALE) are capped at
+  // 255 characters by the xlsx format, so anything user-defined — Campus and
+  // Grade names, whose combined length is unknowable at write time — goes on
+  // a hidden Lists sheet instead and the validation references it by range.
+  const listsSheet = workbook.addWorksheet("Lists", { state: "hidden" });
+  let listCursor = 1; // next free row on the hidden Lists sheet
+
+  for (const [key, options] of Object.entries(dropdowns)) {
+    const colIndex = columns.findIndex((c) => c.key === key) + 1;
+    if (colIndex === 0 || options.length === 0) continue;
+
+    let formulae;
+    // xlsx caps an inline list formula at 255 chars INCLUDING the surrounding
+    // quotes — so the joined content must stay under 253 to be safe.
+    if (options.every((o) => o.length > 0 && !o.includes(",")) && options.join(",").length <= 253) {
+      formulae = [`"${options.join(",")}"`];
+    } else {
+      // One column per list (A = first dropdown key, B = next, ...) keeps
+      // each range self-contained regardless of how long the names are.
+      const listCol = listCursor++;
+      options.forEach((o, i) => (listsSheet.getCell(i + 1, listCol).value = o));
+      const colLetter = listsSheet.getColumn(listCol).letter;
+      formulae = [`Lists!$${colLetter}$1:$${colLetter}$${options.length}`];
+    }
+
+    for (let row = 2; row <= MAX_DROPDOWN_ROWS; row++) {
+      sheet.getCell(row, colIndex).dataValidation = {
+        type: "list",
+        allowBlank: false,
+        formulae,
+        showErrorMessage: true,
+        errorTitle: "Invalid value",
+        error: `Please choose one of: ${options.slice(0, 6).join(", ")}${options.length > 6 ? "…" : ""} (from the dropdown).`,
+      };
     }
   }
 
@@ -181,8 +204,8 @@ function buildInstructionsSheet(workbook, { include = "both", campuses, grades, 
     startTable(sheet, ["Column", "", "What to write", "Example"]);
     addColumnGuideRow(sheet, { column: "Name", required: true, what: "Student's full name", example: "Ahmed Khan" });
     addColumnGuideRow(sheet, { column: "Gender", required: true, what: "Exactly MALE or FEMALE (dropdown provided)", example: "MALE" });
-    addColumnGuideRow(sheet, { column: "Campus Name", required: true, what: "Copy EXACTLY from the campus list below — never auto-created", example: campuses[0]?.name ?? "EWE Morning School" });
-    addColumnGuideRow(sheet, { column: "Grade Name", required: true, what: "Existing grade, or a new name (auto-created under that campus)", example: "Grade 6" });
+    addColumnGuideRow(sheet, { column: "Campus Name", required: true, what: "Pick from the dropdown — copy EXACTLY from the campus list below — never auto-created", example: campuses[0]?.name ?? "EWE Morning School" });
+    addColumnGuideRow(sheet, { column: "Grade Name", required: true, what: "Pick from the dropdown of existing classes — new names are auto-created under that campus", example: "Grade 6" });
     addColumnGuideRow(sheet, { column: "Section", required: true, what: "1–2 letters, lower-case becomes UPPER", example: "A" });
     addColumnGuideRow(sheet, { column: "Date of Birth", required: false, what: "Any Excel date format", example: "15-Mar-2012" });
     addColumnGuideRow(sheet, { column: "Roll No", required: false, what: "Number or text", example: "12" });
@@ -201,7 +224,7 @@ function buildInstructionsSheet(workbook, { include = "both", campuses, grades, 
     addColumnGuideRow(sheet, { column: "Name", required: true, what: "Teacher's full name", example: "Zainab Qureshi" });
     addColumnGuideRow(sheet, { column: "Gender", required: true, what: "Exactly MALE or FEMALE (dropdown provided)", example: "FEMALE" });
     addColumnGuideRow(sheet, { column: "Department Name", required: true, what: "Existing department, or a new name (auto-created)", example: departments[0]?.name ?? "Islamic Studies Department" });
-    addColumnGuideRow(sheet, { column: "Campus Name", required: true, what: "Copy EXACTLY from the campus list below — never auto-created", example: campuses[0]?.name ?? "EWE Morning School" });
+    addColumnGuideRow(sheet, { column: "Campus Name", required: true, what: "Pick from the dropdown — copy EXACTLY from the campus list below — never auto-created", example: campuses[0]?.name ?? "EWE Morning School" });
     addColumnGuideRow(sheet, { column: "Joining Date", required: false, what: "Any Excel date format", example: "15-Jan-2024" });
     addColumnGuideRow(sheet, { column: "Contact", required: false, what: "Phone number", example: "0300-000-1008" });
     addColumnGuideRow(sheet, { column: "Email", required: false, what: "Valid email — creates a teacher login (must not already exist)", example: "zainab@example.com" });
@@ -211,7 +234,7 @@ function buildInstructionsSheet(workbook, { include = "both", campuses, grades, 
   }
 
   // ── Reference lists (live data) ──
-  startSection(sheet, "REFERENCE — COPY EXACT SPELLINGS FROM HERE");
+  startSection(sheet, "REFERENCE — COPY EXACT SPELLINGS FROM HERE (Campus & Grade also have dropdowns in the data sheets)");
 
   const campusHeader = sheet.addRow(["Campuses (must match exactly)"]);
   campusHeader.getCell(1).font = { bold: true, size: 10 };
@@ -280,8 +303,32 @@ async function generateImportTemplate({ include = "both" } = {}) {
   workbook.created = new Date();
 
   buildInstructionsSheet(workbook, { include, campuses, grades, departments });
-  if (wantStudents) buildDataSheet(workbook, "Students", STUDENT_COLUMNS);
-  if (wantTeachers) buildDataSheet(workbook, "Teachers", TEACHER_COLUMNS);
+  // Gender is a fixed list; Campus and Grade names come from the live DB so
+  // staff pick exact spellings straight from the dropdown instead of
+  // hand-copying them from the Instructions sheet. Grades are campus-scoped
+  // (the same class name can exist per campus), so the list carries every
+  // distinct grade NAME — the import resolves the row's grade within that
+  // row's campus, and the Instructions sheet's per-campus grouping remains
+  // the map of which campus has which classes.
+  const gradeNames = [...new Set(grades.map((g) => g.name))];
+  const campusNames = campuses.map((c) => c.name);
+  if (wantStudents) {
+    buildDataSheet(workbook, "Students", STUDENT_COLUMNS, {
+      dropdowns: {
+        gender: ["MALE", "FEMALE"],
+        campusName: campusNames,
+        gradeName: gradeNames,
+      },
+    });
+  }
+  if (wantTeachers) {
+    buildDataSheet(workbook, "Teachers", TEACHER_COLUMNS, {
+      dropdowns: {
+        gender: ["MALE", "FEMALE"],
+        campusName: campusNames,
+      },
+    });
+  }
 
   return workbook;
 }
