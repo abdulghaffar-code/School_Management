@@ -23,3 +23,6 @@ yarn-error.log*
 # generated files / temp tooling
 EWE-Students-Import-Template.xlsx
 .tmp-verify/
+
+# Excel lock files (created while a workbook is open)
+~$*.xlsx
