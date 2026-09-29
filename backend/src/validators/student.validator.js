@@ -34,6 +34,16 @@ const updateStudentSchema = z.object({
   guardianName: z.string().trim().optional(),
   guardianPhone: z.string().trim().optional(),
   guardianEmail: z.string().trim().toLowerCase().email().optional().or(z.literal("")),
+  // Editable academic/ enrollment details — the Edit Profile modal shows
+  // everything the enroll form does, so these move through PATCH too.
+  // Campus alone is never enough to move a student (class decides the
+  // campus); classSectionId must accompany a campus change.
+  campusId: z.string().trim().min(1).optional(),
+  classSectionId: z.string().trim().min(1).optional(),
+  rollNo: z.string().trim().optional(),
+  studentContact: z.string().trim().optional(),
+  studentEmail: z.string().trim().toLowerCase().email().optional().or(z.literal("")),
+  enrollmentDate: z.coerce.date().optional(),
 });
 
 const migrateStudentsSchema = z.object({

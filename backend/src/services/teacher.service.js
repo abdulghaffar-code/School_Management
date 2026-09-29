@@ -195,6 +195,15 @@ async function updateTeacher(id, input, actorUserId, req, campusScope) {
     await assertCanAssignRole(req.user, input.roleId, account.roleId);
   }
 
+  // Campus edits go through here only for same-campus no-ops (the modal
+  // always sends the current campus); an actual move is Transfer Campus's
+  // job — it carries the ownership reassignment checks and updates the
+  // linked User account's campusId, which silently skipping here would
+  // desync.
+  if (input.campusId && input.campusId !== existing.campusId) {
+    throw AppError.badRequest("Use Transfer Campus to move a teacher between campuses.");
+  }
+
   const teacher = await prisma.$transaction(async (tx) => {
     await tx.teacher.update({
       where: { id },

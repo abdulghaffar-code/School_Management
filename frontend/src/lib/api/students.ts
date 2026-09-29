@@ -143,6 +143,12 @@ export interface StudentUpdateInput {
   guardianName?: string;
   guardianPhone?: string;
   guardianEmail?: string;
+  campusId?: string;
+  classSectionId?: string;
+  rollNo?: string;
+  studentContact?: string;
+  studentEmail?: string;
+  enrollmentDate?: string;
 }
 
 export function useUpdateStudent() {

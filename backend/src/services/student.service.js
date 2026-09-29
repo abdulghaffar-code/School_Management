@@ -257,10 +257,72 @@ async function updateStudent(id, input, actorUserId, req, campusScope) {
   if (!existing) throw AppError.notFound("Student not found.");
   assertInCampusScope(existing, campusScope, "Student");
 
+  // Class (and with it campus) can be edited — but only as a matched pair:
+  // a Student row's campusId is always derived from its class section's own
+  // campus (same invariant createStudent enforces). A campus-only change
+  // would silently desync the two, and a cross-campus class move is what
+  // transferStudentCampus (with its cross-campus-role gate) exists for.
+  if (input.campusId && input.campusId !== existing.campusId && !input.classSectionId) {
+    throw AppError.badRequest("Moving a student to another campus requires choosing their new class too. Use Transfer Campus.");
+  }
+
+  let classSection = null;
+  if (input.classSectionId && input.classSectionId !== existing.classSectionId) {
+    classSection = await prisma.classSection.findUnique({ where: { id: input.classSectionId } });
+    if (!classSection) throw AppError.badRequest("Selected class does not exist.");
+    if (classSection.status !== "ACTIVE") throw AppError.badRequest("Selected class is archived — pick an active class.");
+    const targetCampusId = input.campusId ?? existing.campusId;
+    if (classSection.campusId !== targetCampusId) {
+      throw AppError.badRequest("The selected class belongs to a different campus than the student. Pick a class at the student's campus, or use Transfer Campus for a cross-campus move.");
+    }
+    // Roll numbers are unique per class section — moving a student in with
+    // their old roll no could collide with an existing one.
+    if (input.rollNo?.trim()) {
+      const rollClash = await prisma.student.findFirst({
+        where: { classSectionId: classSection.id, rollNo: input.rollNo.trim(), id: { not: id } },
+      });
+      if (rollClash) throw AppError.conflict(`Roll number "${input.rollNo.trim()}" is already taken in that class.`);
+    }
+  }
+
+  // A student email means a portal login — if it's being set for the first
+  // time, mint the account right here (same flow createStudent uses),
+  // otherwise an edited-but-never-created login would silently never exist.
+  let createdStudentCredential = null;
+  const email = input.studentEmail?.trim().toLowerCase();
+  if (email && email !== (existing.studentEmail ?? "").toLowerCase() && !existing.userId) {
+    const clash = await prisma.user.findUnique({ where: { email } });
+    if (clash) throw AppError.conflict(`An account already exists for ${email}.`);
+    const studentRole = await prisma.role.findUnique({ where: { shortCode: "student" } });
+    if (!studentRole) throw AppError.badRequest('No "student" role is configured in this system — cannot create the student login.');
+    const tempPassword = generateTempPassword();
+    const user = await prisma.user.create({
+      data: {
+        email,
+        phone: input.studentContact?.trim() || null,
+        passwordHash: await hashPassword(tempPassword),
+        roleId: studentRole.id,
+        campusId: existing.campusId,
+        mustChangePassword: true,
+      },
+    });
+    createdStudentCredential = { email, password: tempPassword, roleName: studentRole.name };
+    await prisma.student.update({ where: { id }, data: { userId: user.id } });
+  }
+
   await prisma.$transaction(async (tx) => {
     await tx.student.update({
       where: { id },
-      data: { name: input.name, dob: input.dob, gender: input.gender },
+      data: {
+        ...(input.name !== undefined && { name: input.name }),
+        ...(input.dob !== undefined && { dob: input.dob }),
+        ...(input.gender !== undefined && { gender: input.gender }),
+        ...(input.enrollmentDate !== undefined && { enrollmentDate: input.enrollmentDate }),
+        ...(input.studentContact !== undefined && { studentContact: input.studentContact.trim() || null }),
+        ...(email !== undefined && { studentEmail: email || null }),
+        ...(classSection && { classSectionId: classSection.id, campusId: classSection.campusId }),
+        ...(input.rollNo !== undefined && input.rollNo.trim() !== "" && { rollNo: input.rollNo.trim() }),
+      },
     });
     if (input.guardianName || input.guardianPhone || input.guardianEmail) {
       await tx.guardian.update({
@@ -271,6 +333,30 @@ async function updateStudent(id, input, actorUserId, req, campusScope) {
   });
 
   await writeAuditLog({ actorUserId, action: "UPDATE_STUDENT", entityType: "Student", entityId: id, beforeData: existing, afterData: input, req });
+
+  // Best-effort welcome email for a newly minted login — never blocks the
+  // PATCH response, same convention as createStudent.
+  if (createdStudentCredential) {
+    const refreshed = await prisma.student.findUnique({ where: { id }, include: { user: true } });
+    if (refreshed?.userId) {
+      (async () => {
+        try {
+          const inviteToken = await authService.createLoginInviteToken(refreshed.userId);
+          const loginUrl = `${env.FRONTEND_URL}/welcome?token=${inviteToken}`;
+          await mailerService.sendWelcomeEmail({
+            to: createdStudentCredential.email,
+            name: "Student Login",
+            roleName: createdStudentCredential.roleName,
+            password: createdStudentCredential.password,
+            loginUrl,
+          });
+        } catch (err) {
+          console.warn(`[mailer] Welcome email flow failed for ${createdStudentCredential.email}:`, err.message);
+        }
+      })();
+    }
+  }
+
   return getStudentById(id, campusScope);
 }
 
