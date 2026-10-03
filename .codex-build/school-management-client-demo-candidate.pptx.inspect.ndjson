@@ -1,0 +1,166 @@
+{"kind":"deck","id":"pr/w8yv55","name":"Deck"}
+{"kind":"layout","layoutId":"0e4e88e7-6aef-440e-ac8f-9c1255457c74","name":"Master","type":"master"}
+{"kind":"layout","layoutId":"5dbdd93c-5eaf-4e29-8cae-941c01b48a50","name":"Title Slide","type":"title"}
+{"kind":"slide","id":"sl/vz0yae","slide":1,"title":"EWE School","textShapes":5}
+{"kind":"shape","id":"sh/povqlc76","slide":1,"bbox":[0,0,18,720]}
+{"kind":"shape","id":"sh/2lk7axov","slide":1,"bbox":[930,0,350,720]}
+{"kind":"shape","id":"sh/nmt8j2pg","slide":1,"bbox":[1000,0,280,720]}
+{"kind":"shape","id":"sh/0j2p876p","slide":1,"bbox":[1100,0,180,720]}
+{"kind":"textbox","id":"sh/ehk76xoj","slide":1,"text":"EWE School\nManagement System","textPreview":"EWE School | Management System","textChars":28,"textLines":2,"bbox":[72,145,720,150]}
+{"kind":"textbox","id":"sh/fitof2p4","slide":1,"text":"A centralized operating platform for multi-campus school administration","textPreview":"A centralized operating platform for multi-campus school administration","textChars":71,"textLines":1,"bbox":[76,335,650,64]}
+{"kind":"shape","id":"sh/svip4n6t","slide":1,"bbox":[76,485,644,0]}
+{"kind":"textbox","id":"sh/dgb6ds7y","slide":1,"text":"CLIENT DEMO PRESENTATION","textPreview":"CLIENT DEMO PRESENTATION","textChars":24,"textLines":1,"bbox":[76,525,400,24]}
+{"kind":"textbox","id":"sh/5czul43q","slide":1,"text":"Prepared for discussion","textPreview":"Prepared for discussion","textChars":23,"textLines":1,"bbox":[76,560,400,24]}
+{"kind":"textbox","id":"sh/kbqtsz25","slide":1,"text":"01","textPreview":"01","textChars":2,"textLines":1,"bbox":[1115,620,80,40]}
+{"kind":"image","id":"im/czy14byp","slide":1,"name":"","alt":"Jazari Tech Official logo","bbox":[72,42,210,62]}
+{"kind":"notes","id":"nt/vz0yae","slide":1,"text":"Opening: explain that the product brings daily school operations into one role-aware system. Theme reference: Jazari Tech Official Brand Theme & Digital Design System PDF."}
+{"kind":"slide","id":"sl/90nd0w","slide":2,"title":"WHY THE PLATFORM MATTERS","textShapes":12}
+{"kind":"shape","id":"sh/c7210bad","slide":2,"bbox":[0,0,10,720]}
+{"kind":"textbox","id":"sh/b6tkr6ts","slide":2,"text":"WHY THE PLATFORM MATTERS","textPreview":"WHY THE PLATFORM MATTERS","textChars":24,"textLines":1,"bbox":[58,34,820,24]}
+{"kind":"textbox","id":"sh/a5kjy1sn","slide":2,"text":"The operating challenge","textPreview":"The operating challenge","textChars":23,"textLines":1,"bbox":[58,70,1120,58]}
+{"kind":"shape","id":"sh/p4b2pwb2","slide":2,"bbox":[58,144,1164,0]}
+{"kind":"textbox","id":"sh/o321wrah","slide":2,"text":"Jazari Tech Official","textPreview":"Jazari Tech Official","textChars":20,"textLines":1,"bbox":[58,681,300,18]}
+{"kind":"textbox","id":"sh/n290nmtw","slide":2,"text":"School teams need one dependable view of people, classes, attendance and money.","textPreview":"School teams need one dependable view of people, classes, attendance and money.","textChars":79,"textLines":1,"bbox":[58,180,1120,48]}
+{"kind":"shape","id":"sh/210juhsb","slide":2,"bbox":[58,270,8,48]}
+{"kind":"textbox","id":"sh/90v21gr6","slide":2,"text":"Scattered information","textPreview":"Scattered information","textChars":21,"textLines":1,"bbox":[88,270,300,24]}
+{"kind":"textbox","id":"sh/8zm18val","slide":2,"text":"Student, teacher and campus records live in different places.","textPreview":"Student, teacher and campus records live in different places.","textChars":61,"textLines":1,"bbox":[430,270,690,42]}
+{"kind":"shape","id":"sh/y1o7uhs3","slide":2,"bbox":[58,348,8,48]}
+{"kind":"textbox","id":"sh/z2xo3m9o","slide":2,"text":"Manual follow-up","textPreview":"Manual follow-up","textChars":16,"textLines":1,"bbox":[88,348,300,24]}
+{"kind":"textbox","id":"sh/036pwra9","slide":2,"text":"Attendance, fees and payroll require repeated coordination.","textPreview":"Attendance, fees and payroll require repeated coordination.","textChars":59,"textLines":1,"bbox":[430,348,690,42]}
+{"kind":"shape","id":"sh/l4f65cru","slide":2,"bbox":[58,426,8,48]}
+{"kind":"textbox","id":"sh/qx4nqxs7","slide":2,"text":"Access complexity","textPreview":"Access complexity","textChars":17,"textLines":1,"bbox":[88,426,300,24]}
+{"kind":"textbox","id":"sh/bydoz29s","slide":2,"text":"Different roles need different levels of visibility and control.","textPreview":"Different roles need different levels of visibility and control.","textChars":64,"textLines":1,"bbox":[430,426,690,42]}
+{"kind":"shape","id":"sh/cz65s7ad","slide":2,"bbox":[58,504,8,48]}
+{"kind":"textbox","id":"sh/d0f61cri","slide":2,"text":"Limited oversight","textPreview":"Limited oversight","textChars":17,"textLines":1,"bbox":[88,504,300,24]}
+{"kind":"textbox","id":"sh/at87218b","slide":2,"text":"Leadership needs timely summaries without chasing updates.","textPreview":"Leadership needs timely summaries without chasing updates.","textChars":58,"textLines":1,"bbox":[430,504,690,42]}
+{"kind":"notes","id":"nt/90nd0w","slide":2,"text":"Position the system as an operational control layer, not just a data-entry application."}
+{"kind":"slide","id":"sl/t22kk9","slide":3,"title":"PRODUCT OVERVIEW","textShapes":17}
+{"kind":"shape","id":"sh/do7u1w32","slide":3,"bbox":[0,0,10,720]}
+{"kind":"textbox","id":"sh/qlgvqh4r","slide":3,"text":"PRODUCT OVERVIEW","textPreview":"PRODUCT OVERVIEW","textChars":16,"textLines":1,"bbox":[58,34,820,24]}
+{"kind":"textbox","id":"sh/rmpczmlw","slide":3,"text":"One platform across core school operations","textPreview":"One platform across core school operations","textChars":42,"textLines":1,"bbox":[58,70,1120,58]}
+{"kind":"shape","id":"sh/0bydwbmt","slide":3,"bbox":[58,144,1164,0]}
+{"kind":"textbox","id":"sh/1cre5w3e","slide":3,"text":"Jazari Tech Official","textPreview":"Jazari Tech Official","textChars":20,"textLines":1,"bbox":[58,681,300,18]}
+{"kind":"textbox","id":"sh/epgvu14n","slide":3,"text":"The system connects the records and workflows that school teams use every day.","textPreview":"The system connects the records and workflows that school teams use every day.","textChars":78,"textLines":1,"bbox":[58,178,1120,42]}
+{"kind":"shape","id":"sh/zapc36l8","slide":3,"bbox":[58,280,250,190]}
+{"kind":"textbox","id":"sh/ofid0bmp","slide":3,"text":"01","textPreview":"01","textChars":2,"textLines":1,"bbox":[80,302,44,30]}
+{"kind":"textbox","id":"sh/9gre9g3a","slide":3,"text":"People","textPreview":"People","textChars":6,"textLines":1,"bbox":[80,350,205,28]}
+{"kind":"textbox","id":"sh/tg7idcfm","slide":3,"text":"Students, teachers and user accounts","textPreview":"Students, teachers and user accounts","textChars":36,"textLines":1,"bbox":[80,392,205,55]}
+{"kind":"shape","id":"sh/svyh47e1","slide":3,"bbox":[348,280,250,190]}
+{"kind":"textbox","id":"sh/rup0b2xg","slide":3,"text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[370,302,44,30]}
+{"kind":"textbox","id":"sh/6twz2xwv","slide":3,"text":"Academic setup","textPreview":"Academic setup","textChars":14,"textLines":1,"bbox":[370,350,205,28]}
+{"kind":"textbox","id":"sh/1k7ihcfi","slide":3,"text":"Campuses, departments, grades, sections and subjects","textPreview":"Campuses, departments, grades, sections and subjects","textChars":52,"textLines":1,"bbox":[370,392,205,55]}
+{"kind":"shape","id":"sh/gjyh87ed","slide":3,"bbox":[638,280,250,190]}
+{"kind":"textbox","id":"sh/fip0fmxs","slide":3,"text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[660,302,44,30]}
+{"kind":"textbox","id":"sh/ehgz6hw7","slide":3,"text":"Daily operations","textPreview":"Daily operations","textChars":16,"textLines":1,"bbox":[660,350,205,28]}
+{"kind":"textbox","id":"sh/honi5sfe","slide":3,"text":"Attendance, timetable, holidays and messaging","textPreview":"Attendance, timetable, holidays and messaging","textChars":45,"textLines":1,"bbox":[660,392,205,55]}
+{"kind":"shape","id":"sh/wnehwnet","slide":3,"bbox":[928,280,250,190]}
+{"kind":"textbox","id":"sh/8ji98ra1","slide":3,"text":"04","textPreview":"04","textChars":2,"textLines":1,"bbox":[950,302,44,30]}
+{"kind":"textbox","id":"sh/9krq1wrm","slide":3,"text":"Finance and insight","textPreview":"Finance and insight","textChars":19,"textLines":1,"bbox":[950,350,205,28]}
+{"kind":"textbox","id":"sh/mh0r6hsv","slide":3,"text":"Fees, salaries, expenses, dashboards and reports","textPreview":"Fees, salaries, expenses, dashboards and reports","textChars":48,"textLines":1,"bbox":[950,392,205,55]}
+{"kind":"textbox","id":"sh/7i98zm9g","slide":3,"text":"Built for multi-campus administration with role-aware access.","textPreview":"Built for multi-campus administration with role-aware access.","textChars":61,"textLines":1,"bbox":[58,555,800,30]}
+{"kind":"notes","id":"nt/t22kk9","slide":3,"text":"Give the client the product map before showing screens."}
+{"kind":"slide","id":"sl/fliw4y","slide":4,"title":"DESIGNED AROUND ACCOUNTABILITY","textShapes":14}
+{"kind":"shape","id":"sh/hcvmdcnm","slide":4,"bbox":[0,0,10,720]}
+{"kind":"textbox","id":"sh/u9432x4b","slide":4,"text":"DESIGNED AROUND ACCOUNTABILITY","textPreview":"DESIGNED AROUND ACCOUNTABILITY","textChars":30,"textLines":1,"bbox":[58,34,820,24]}
+{"kind":"textbox","id":"sh/vad4b25w","slide":4,"text":"Role-based workflows","textPreview":"Role-based workflows","textChars":20,"textLines":1,"bbox":[58,70,1120,58]}
+{"kind":"shape","id":"sh/87ml07m5","slide":4,"bbox":[58,144,1164,0]}
+{"kind":"textbox","id":"sh/98vm9cnq","slide":4,"text":"Jazari Tech Official","textPreview":"Jazari Tech Official","textChars":20,"textLines":1,"bbox":[58,681,300,18]}
+{"kind":"textbox","id":"sh/m5k3yx4z","slide":4,"text":"Each user sees the work that belongs to their role and campus scope.","textPreview":"Each user sees the work that belongs to their role and campus scope.","textChars":68,"textLines":1,"bbox":[58,178,1100,40]}
+{"kind":"textbox","id":"sh/76d4725k","slide":4,"text":"Super admin","textPreview":"Super admin","textChars":11,"textLines":1,"bbox":[80,255,250,28]}
+{"kind":"shape","id":"sh/kj2lwnm9","slide":4,"bbox":[350,270,60,0]}
+{"kind":"textbox","id":"sh/lkbm5sne","slide":4,"text":"System-wide configuration, roles, campuses and reporting","textPreview":"System-wide configuration, roles, campuses and reporting","textChars":56,"textLines":1,"bbox":[445,255,650,30]}
+{"kind":"textbox","id":"sh/lkni54j2","slide":4,"text":"Campus admin","textPreview":"Campus admin","textChars":12,"textLines":1,"bbox":[80,333,250,28]}
+{"kind":"shape","id":"sh/0je1wz2h","slide":4,"bbox":[350,348,60,0]}
+{"kind":"textbox","id":"sh/zi503u1w","slide":4,"text":"Campus operations, people records, attendance and fees","textPreview":"Campus operations, people records, attendance and fees","textChars":54,"textLines":1,"bbox":[445,333,650,30]}
+{"kind":"textbox","id":"sh/yhwjupkb","slide":4,"text":"Teacher","textPreview":"Teacher","textChars":7,"textLines":1,"bbox":[80,411,250,28]}
+{"kind":"shape","id":"sh/dgni14jq","slide":4,"bbox":[350,426,60,0]}
+{"kind":"textbox","id":"sh/cfu1sz2l","slide":4,"text":"Assigned classes, timetable and attendance workflows","textPreview":"Assigned classes, timetable and attendance workflows","textChars":52,"textLines":1,"bbox":[445,411,650,30]}
+{"kind":"textbox","id":"sh/bel0zu10","slide":4,"text":"Parent or student","textPreview":"Parent or student","textChars":17,"textLines":1,"bbox":[80,489,250,28]}
+{"kind":"shape","id":"sh/qdcjqpkf","slide":4,"bbox":[350,504,60,0]}
+{"kind":"textbox","id":"sh/pc3ixkju","slide":4,"text":"Personal records, attendance visibility and fee information","textPreview":"Personal records, attendance visibility and fee information","textChars":59,"textLines":1,"bbox":[445,489,650,30]}
+{"kind":"shape","id":"sh/oru1of29","slide":4,"bbox":[940,250,245,300]}
+{"kind":"textbox","id":"sh/gvy1kfa5","slide":4,"text":"Control model","textPreview":"Control model","textChars":13,"textLines":1,"bbox":[970,285,180,24]}
+{"kind":"textbox","id":"sh/hw7idkrq","slide":4,"text":"Permissions\nCampus scope\nAudit-friendly changes","textPreview":"Permissions | Campus scope | Audit-friendly changes","textChars":47,"textLines":3,"bbox":[970,335,170,120]}
+{"kind":"notes","id":"nt/fliw4y","slide":4,"text":"Demo point: permissions are enforced in the backend as well as represented in the interface."}
+{"kind":"slide","id":"sl/9ibqdl","slide":5,"title":"RECOMMENDED MEETING FLOW","textShapes":19}
+{"kind":"shape","id":"sh/nqxkv2t0","slide":5,"bbox":[0,0,10,720]}
+{"kind":"textbox","id":"sh/or6147ul","slide":5,"text":"RECOMMENDED MEETING FLOW","textPreview":"RECOMMENDED MEETING FLOW","textChars":24,"textLines":1,"bbox":[58,34,820,24]}
+{"kind":"textbox","id":"sh/psz2xcb6","slide":5,"text":"A focused live demo path","textPreview":"A focused live demo path","textChars":24,"textLines":1,"bbox":[58,70,1120,58]}
+{"kind":"shape","id":"sh/at8j6hcr","slide":5,"bbox":[58,144,1164,0]}
+{"kind":"textbox","id":"sh/buhkzmtw","slide":5,"text":"Jazari Tech Official","textPreview":"Jazari Tech Official","textChars":20,"textLines":1,"bbox":[58,681,300,18]}
+{"kind":"textbox","id":"sh/wvq187uh","slide":5,"text":"Keep the live walkthrough to one realistic school-day story.","textPreview":"Keep the live walkthrough to one realistic school-day story.","textChars":60,"textLines":1,"bbox":[58,178,1100,40]}
+{"kind":"shape","id":"sh/xwz21cb2","slide":5,"bbox":[58,245,42,42]}
+{"kind":"textbox","id":"sh/yx8jahcn","slide":5,"text":"1","textPreview":"1","textChars":1,"textLines":1,"bbox":[58,253,42,24]}
+{"kind":"textbox","id":"sh/jyhk3mt8","slide":5,"text":"Start with the dashboard","textPreview":"Start with the dashboard","textChars":24,"textLines":1,"bbox":[130,246,310,24]}
+{"kind":"textbox","id":"sh/bydkvq9w","slide":5,"text":"Show campus-level visibility and current operational summary.","textPreview":"Show campus-level visibility and current operational summary.","textChars":61,"textLines":1,"bbox":[470,246,650,30]}
+{"kind":"shape","id":"sh/qx4j2lsb","slide":5,"bbox":[58,315,42,42]}
+{"kind":"textbox","id":"sh/d0v2x0r2","slide":5,"text":"2","textPreview":"2","textChars":1,"textLines":1,"bbox":[58,323,42,24]}
+{"kind":"textbox","id":"sh/czm14vah","slide":5,"text":"Open a student or teacher record","textPreview":"Open a student or teacher record","textChars":32,"textLines":1,"bbox":[130,316,310,24]}
+{"kind":"textbox","id":"sh/3atkr690","slide":5,"text":"Show profile data, linked class context and quick actions.","textPreview":"Show profile data, linked class context and quick actions.","textChars":58,"textLines":1,"bbox":[470,316,650,30]}
+{"kind":"shape","id":"sh/29kjylsf","slide":5,"bbox":[58,385,42,42]}
+{"kind":"textbox","id":"sh/pcv2tgr6","slide":5,"text":"3","textPreview":"3","textChars":1,"textLines":1,"bbox":[58,393,42,24]}
+{"kind":"textbox","id":"sh/obm10bal","slide":5,"text":"Mark attendance","textPreview":"Mark attendance","textChars":15,"textLines":1,"bbox":[130,386,310,24]}
+{"kind":"textbox","id":"sh/n6xk3a94","slide":5,"text":"Show class selection, date handling and correction workflow.","textPreview":"Show class selection, date handling and correction workflow.","textChars":60,"textLines":1,"bbox":[470,386,650,30]}
+{"kind":"shape","id":"sh/m5oja5sj","slide":5,"bbox":[58,455,42,42]}
+{"kind":"textbox","id":"sh/idsvidg3","slide":5,"text":"4","textPreview":"4","textChars":1,"textLines":1,"bbox":[58,463,42,24]}
+{"kind":"textbox","id":"sh/jy1wryxo","slide":5,"text":"Review fees or salary status","textPreview":"Review fees or salary status","textChars":28,"textLines":1,"bbox":[130,456,310,24]}
+{"kind":"textbox","id":"sh/4zudk3y9","slide":5,"text":"Show financial records and role-limited access.","textPreview":"Show financial records and role-limited access.","textChars":47,"textLines":1,"bbox":[470,456,650,30]}
+{"kind":"shape","id":"sh/503et8fu","slide":5,"bbox":[58,525,42,42]}
+{"kind":"textbox","id":"sh/61cvmdgf","slide":5,"text":"5","textPreview":"5","textChars":1,"textLines":1,"bbox":[58,533,42,24]}
+{"kind":"textbox","id":"sh/r2lwvixk","slide":5,"text":"Close with reports and permissions","textPreview":"Close with reports and permissions","textChars":34,"textLines":1,"bbox":[130,526,310,24]}
+{"kind":"textbox","id":"sh/s3udony5","slide":5,"text":"Show how leadership gets oversight and control.","textPreview":"Show how leadership gets oversight and control.","textChars":47,"textLines":1,"bbox":[470,526,650,30]}
+{"kind":"notes","id":"nt/9ibqdl","slide":5,"text":"Suggested timing: 2 minutes context, 8 minutes live flow, 3 minutes questions and next steps."}
+{"kind":"slide","id":"sl/n7rkzo","slide":6,"title":"CLIENT VALUE","textShapes":12}
+{"kind":"shape","id":"sh/byx8nat0","slide":6,"bbox":[0,0,10,720]}
+{"kind":"textbox","id":"sh/wz6pwfal","slide":6,"text":"CLIENT VALUE","textPreview":"CLIENT VALUE","textChars":12,"textLines":1,"bbox":[58,34,820,24]}
+{"kind":"textbox","id":"sh/x0fqpkb6","slide":6,"text":"What the platform improves","textPreview":"What the platform improves","textChars":26,"textLines":1,"bbox":[58,70,1120,58]}
+{"kind":"shape","id":"sh/y1orypsb","slide":6,"bbox":[58,144,1164,0]}
+{"kind":"textbox","id":"sh/j2x8ratw","slide":6,"text":"Jazari Tech Official","textPreview":"Jazari Tech Official","textChars":20,"textLines":1,"bbox":[58,681,300,18]}
+{"kind":"shape","id":"sh/k3690fah","slide":6,"bbox":[58,205,520,125]}
+{"kind":"textbox","id":"sh/l4fqtkb2","slide":6,"text":"Clear ownership","textPreview":"Clear ownership","textChars":15,"textLines":1,"bbox":[86,230,420,28]}
+{"kind":"textbox","id":"sh/658r2psn","slide":6,"text":"Roles and campus scope make responsibility visible.","textPreview":"Roles and campus scope make responsibility visible.","textChars":51,"textLines":1,"bbox":[86,273,430,42]}
+{"kind":"shape","id":"sh/76h8vut8","slide":6,"bbox":[633,205,520,125]}
+{"kind":"textbox","id":"sh/3e143mpg","slide":6,"text":"Faster decisions","textPreview":"Faster decisions","textChars":16,"textLines":1,"bbox":[661,230,420,28]}
+{"kind":"textbox","id":"sh/idsnuhov","slide":6,"text":"Dashboards and reports reduce manual consolidation.","textPreview":"Dashboards and reports reduce manual consolidation.","textChars":51,"textLines":1,"bbox":[661,273,430,42]}
+{"kind":"shape","id":"sh/50jm5c7m","slide":6,"bbox":[58,380,520,125]}
+{"kind":"textbox","id":"sh/4fa5w761","slide":6,"text":"Fewer handoffs","textPreview":"Fewer handoffs","textChars":14,"textLines":1,"bbox":[86,405,420,28]}
+{"kind":"textbox","id":"sh/vah4z2p4","slide":6,"text":"Core workflows sit in one connected system.","textPreview":"Core workflows sit in one connected system.","textChars":43,"textLines":1,"bbox":[86,448,430,42]}
+{"kind":"shape","id":"sh/u983qxoz","slide":6,"bbox":[633,380,520,125]}
+{"kind":"textbox","id":"sh/hcjm1c7a","slide":6,"text":"Safer access","textPreview":"Safer access","textChars":12,"textLines":1,"bbox":[661,405,420,28]}
+{"kind":"textbox","id":"sh/gbqls76p","slide":6,"text":"Authentication, permissions and session controls protect sensitive records.","textPreview":"Authentication, permissions and session controls protect sensitive records.","textChars":75,"textLines":1,"bbox":[661,448,430,42]}
+{"kind":"textbox","id":"sh/f6l4b6po","slide":6,"text":"The strongest story is operational clarity: the right person sees the right work at the right level.","textPreview":"The strongest story is operational clarity: the right person sees the right work at the right level.","textChars":100,"textLines":1,"bbox":[58,590,1080,35]}
+{"kind":"notes","id":"nt/n7rkzo","slide":6,"text":"Avoid claiming quantified ROI unless you have client-specific baseline data."}
+{"kind":"slide","id":"sl/0s6qun","slide":7,"title":"PRESENTER SUGGESTIONS","textShapes":17}
+{"kind":"shape","id":"sh/fa1gn6d0","slide":7,"bbox":[0,0,10,720]}
+{"kind":"textbox","id":"sh/gbaxwrul","slide":7,"text":"PRESENTER SUGGESTIONS","textPreview":"PRESENTER SUGGESTIONS","textChars":21,"textLines":1,"bbox":[58,34,820,24]}
+{"kind":"textbox","id":"sh/1cjypwv6","slide":7,"text":"How to run the client meeting","textPreview":"How to run the client meeting","textChars":29,"textLines":1,"bbox":[58,70,1120,58]}
+{"kind":"shape","id":"sh/2xsfy1cr","slide":7,"bbox":[58,144,1164,0]}
+{"kind":"textbox","id":"sh/3y1gr6dc","slide":7,"text":"Jazari Tech Official","textPreview":"Jazari Tech Official","textChars":20,"textLines":1,"bbox":[58,681,300,18]}
+{"kind":"textbox","id":"sh/ozax0bux","slide":7,"text":"During the demo","textPreview":"During the demo","textChars":15,"textLines":1,"bbox":[58,188,480,30]}
+{"kind":"textbox","id":"sh/p03ytgv2","slide":7,"text":"01","textPreview":"01","textChars":2,"textLines":1,"bbox":[58,250,45,24]}
+{"kind":"textbox","id":"sh/q1czmlcn","slide":7,"text":"Open with the client’s current pain, not the feature list.","textPreview":"Open with the client’s current pain, not the feature list.","textChars":58,"textLines":1,"bbox":[125,245,440,55]}
+{"kind":"textbox","id":"sh/b2lgvqd8","slide":7,"text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[58,340,45,24]}
+{"kind":"textbox","id":"sh/ji14zqpk","slide":7,"text":"Use one end-to-end scenario instead of jumping between unrelated pages.","textPreview":"Use one end-to-end scenario instead of jumping between unrelated pages.","textChars":71,"textLines":1,"bbox":[125,335,440,55]}
+{"kind":"textbox","id":"sh/yxs36l8z","slide":7,"text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[58,430,45,24]}
+{"kind":"textbox","id":"sh/lk3m1g7a","slide":7,"text":"Pause after each workflow and ask how the client handles it today.","textPreview":"Pause after each workflow and ask how the client handles it today.","textChars":66,"textLines":1,"bbox":[125,425,440,55]}
+{"kind":"textbox","id":"sh/kjal8bqp","slide":7,"text":"Listen for","textPreview":"Listen for","textChars":10,"textLines":1,"bbox":[680,188,480,30]}
+{"kind":"textbox","id":"sh/bu14v698","slide":7,"text":"01","textPreview":"01","textChars":2,"textLines":1,"bbox":[680,250,45,24]}
+{"kind":"textbox","id":"sh/ats3218n","slide":7,"text":"Show role boundaries when discussing sensitive data.","textPreview":"Show role boundaries when discussing sensitive data.","textChars":52,"textLines":1,"bbox":[747,245,440,55]}
+{"kind":"textbox","id":"sh/xwjmxg7e","slide":7,"text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[680,340,45,24]}
+{"kind":"textbox","id":"sh/wval4bqt","slide":7,"text":"Keep technical architecture for the Q&A unless requested.","textPreview":"Keep technical architecture for the Q&A unless requested.","textChars":57,"textLines":1,"bbox":[747,335,440,55]}
+{"kind":"textbox","id":"sh/vql47aps","slide":7,"text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[680,430,45,24]}
+{"kind":"textbox","id":"sh/upcne587","slide":7,"text":"Capture required integrations, reports and approval rules as follow-up items.","textPreview":"Capture required integrations, reports and approval rules as follow-up items.","textChars":77,"textLines":1,"bbox":[747,425,440,55]}
+{"kind":"notes","id":"nt/0s6qun","slide":7,"text":"This slide is for the presenter, not for reading word-for-word to the client."}
+{"kind":"slide","id":"sl/fv98az","slide":8,"title":"Next discussion","textShapes":7}
+{"kind":"shape","id":"sh/47mlw3ed","slide":8,"bbox":[0,0,18,720]}
+{"kind":"shape","id":"sh/j6dk3yxs","slide":8,"bbox":[1040,0,240,720]}
+{"kind":"textbox","id":"sh/h4v21ofm","slide":8,"text":"Next discussion","textPreview":"Next discussion","textChars":15,"textLines":1,"bbox":[70,155,450,34]}
+{"kind":"textbox","id":"sh/w321sje1","slide":8,"text":"Let us map the platform\nto your school’s workflow.","textPreview":"Let us map the platform | to your school’s workflow.","textChars":50,"textLines":2,"bbox":[70,215,780,110]}
+{"kind":"textbox","id":"sh/v2tkzexg","slide":8,"text":"Recommended next step","textPreview":"Recommended next step","textChars":21,"textLines":1,"bbox":[74,390,300,25]}
+{"kind":"textbox","id":"sh/uhkjq9wv","slide":8,"text":"Confirm the pilot campus, user roles, required reports and integration points.","textPreview":"Confirm the pilot campus, user roles, required reports and integration points.","textChars":78,"textLines":1,"bbox":[74,435,720,54]}
+{"kind":"shape","id":"sh/9gb2x4fa","slide":8,"bbox":[74,560,856,0]}
+{"kind":"textbox","id":"sh/8f21oje5","slide":8,"text":"Jazari Tech Official | EWE School Management System","textPreview":"Jazari Tech Official | EWE School Management System","textChars":51,"textLines":1,"bbox":[74,600,720,28]}
+{"kind":"textbox","id":"sh/i54j2hwb","slide":8,"text":"Client demo","textPreview":"Client demo","textChars":11,"textLines":1,"bbox":[74,638,300,24]}
+{"kind":"textbox","id":"sh/j6dkbmxw","slide":8,"text":"08","textPreview":"08","textChars":2,"textLines":1,"bbox":[1115,600,80,40]}
+{"kind":"image","id":"im/vyhkrah0","slide":8,"name":"","alt":"Jazari Tech Official logo","bbox":[74,55,235,68]}
+{"kind":"notes","id":"nt/fv98az","slide":8,"text":"Close by asking for the client’s highest-priority workflow and the stakeholders who should validate it."}
